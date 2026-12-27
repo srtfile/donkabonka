@@ -1,0 +1,643 @@
+[
+  {
+    "rank": 1,
+    "matched": true,
+    "name": "Arnold Schwarzenegger",
+    "profession": "Acting",
+    "country": "Austria",
+    "confidence_pct": 55.8,
+    "appearances": 16,
+    "timestamps": [
+      "07:42",
+      "07:57",
+      "08:00",
+      "08:09",
+      "08:22",
+      "08:55",
+      "09:28",
+      "10:04",
+      "10:22",
+      "10:25"
+    ],
+    "tmdb_id": 1100,
+    "imdb_id": "nm0000216",
+    "closest_name": null,
+    "db_photo": "https://image.tmdb.org/t/p/w500/4jM3vsHIEQVeNFifiTAUDVAmiUo.jpg",
+    "extracted_face": "001_Arnold_Schwarzenegger.jpg"
+  },
+  {
+    "rank": 2,
+    "matched": true,
+    "name": "Pete Schrum",
+    "profession": "Acting",
+    "country": null,
+    "confidence_pct": 63.5,
+    "appearances": 9,
+    "timestamps": [
+      "07:39",
+      "10:07",
+      "10:10",
+      "10:28",
+      "10:34",
+      "10:37",
+      "10:40",
+      "10:43",
+      "10:52"
+    ],
+    "tmdb_id": 157633,
+    "imdb_id": null,
+    "closest_name": null,
+    "db_photo": "https://image.tmdb.org/t/p/h632/6m8NSMAuS0UoNpeW1beA73IBc4w.jpg",
+    "extracted_face": "002_Pete_Schrum.jpg"
+  },
+  {
+    "rank": 3,
+    "matched": true,
+    "name": "Xander Berkeley",
+    "profession": "Acting",
+    "country": "USA",
+    "confidence_pct": 46.2,
+    "appearances": 8,
+    "timestamps": [
+      "13:40",
+      "13:43",
+      "17:34",
+      "17:43",
+      "17:46",
+      "17:49",
+      "17:55",
+      "17:58"
+    ],
+    "tmdb_id": 3982,
+    "imdb_id": "nm0075359",
+    "closest_name": null,
+    "db_photo": "https://image.tmdb.org/t/p/w500/hl4wBCJXqpOfaoW2oaH9cCilavg.jpg",
+    "extracted_face": "003_Xander_Berkeley.jpg"
+  },
+  {
+    "rank": 4,
+    "matched": true,
+    "name": "Earl Boen",
+    "profession": "Acting",
+    "country": null,
+    "confidence_pct": 67.4,
+    "appearances": 7,
+    "timestamps": [
+      "14:34",
+      "14:37",
+      "14:58",
+      "15:22",
+      "15:34",
+      "15:37",
+      "15:40"
+    ],
+    "tmdb_id": 2716,
+    "imdb_id": null,
+    "closest_name": null,
+    "db_photo": "https://image.tmdb.org/t/p/h632/nRAlyqkAA84gCTDwjFR77avdfHK.jpg",
+    "extracted_face": "004_Earl_Boen.jpg"
+  },
+  {
+    "rank": 5,
+    "matched": true,
+    "name": "Leslie Hamilton Gearren",
+    "profession": "Acting",
+    "country": null,
+    "confidence_pct": 52.8,
+    "appearances": 5,
+    "timestamps": [
+      "15:28",
+      "15:31",
+      "15:49",
+      "16:22",
+      "20:00"
+    ],
+    "tmdb_id": 2573580,
+    "imdb_id": null,
+    "closest_name": null,
+    "db_photo": "https://image.tmdb.org/t/p/h632/zByeB0zD9Hi2FHCwPPg9x3qu5t2.jpg",
+    "extracted_face": "005_Leslie_Hamilton_Gearren.jpg"
+  },
+  {
+    "rank": 6,
+    "matched": true,
+    "name": "Robert Patrick",
+    "profession": "Acting",
+    "country": "USA",
+    "confidence_pct": 43.5,
+    "appearances": 5,
+    "timestamps": [
+      "12:52",
+      "17:10",
+      "17:52",
+      "18:07",
+      "18:10"
+    ],
+    "tmdb_id": 418,
+    "imdb_id": "nm0001598",
+    "closest_name": null,
+    "db_photo": "https://image.tmdb.org/t/p/w500/qRv2Es9rZoloullTbzss3I5j1Mp.jpg",
+    "extracted_face": "006_Robert_Patrick.jpg"
+  },
+  {
+    "rank": 7,
+    "matched": true,
+    "name": "Mark Christopher Lawrence",
+    "profession": "Acting",
+    "country": null,
+    "confidence_pct": 53.6,
+    "appearances": 1,
+    "timestamps": [
+      "16:10"
+    ],
+    "tmdb_id": 33501,
+    "imdb_id": null,
+    "closest_name": null,
+    "db_photo": "https://image.tmdb.org/t/p/h632/uQgXQbaDS0hoPyqUhs5Z97KIZPA.jpg",
+    "extracted_face": "007_Mark_Christopher_Lawrence.jpg"
+  },
+  {
+    "rank": 8,
+    "matched": true,
+    "name": "Jenette Goldstein",
+    "profession": "Acting",
+    "country": null,
+    "confidence_pct": 53.3,
+    "appearances": 1,
+    "timestamps": [
+      "17:49"
+    ],
+    "tmdb_id": 3981,
+    "imdb_id": null,
+    "closest_name": null,
+    "db_photo": "https://image.tmdb.org/t/p/h632/4YZVLLWEFtxPLaOAlndfzxH1WG1.jpg",
+    "extracted_face": "008_Jenette_Goldstein.jpg"
+  },
+  {
+    "rank": 9,
+    "matched": false,
+    "name": "Unknown Character #1",
+    "profession": "Not in DB / Below Min Sim",
+    "country": "Unknown",
+    "confidence_pct": 36.0,
+    "appearances": 4,
+    "timestamps": [
+      "09:25",
+      "09:34",
+      "09:37",
+      "09:40"
+    ],
+    "tmdb_id": null,
+    "imdb_id": null,
+    "closest_name": "Christopher Kahler",
+    "db_photo": "N/A",
+    "extracted_face": "009_Unknown_Character_1.jpg"
+  },
+  {
+    "rank": 10,
+    "matched": false,
+    "name": "Unknown Character #2",
+    "profession": "Not in DB / Below Min Sim",
+    "country": "Unknown",
+    "confidence_pct": 36.0,
+    "appearances": 3,
+    "timestamps": [
+      "14:01",
+      "18:28",
+      "19:22"
+    ],
+    "tmdb_id": null,
+    "imdb_id": null,
+    "closest_name": "Kirill Beloborodov",
+    "db_photo": "N/A",
+    "extracted_face": "010_Unknown_Character_2.jpg"
+  },
+  {
+    "rank": 11,
+    "matched": false,
+    "name": "Unknown Character #3",
+    "profession": "Not in DB / Below Min Sim",
+    "country": "Unknown",
+    "confidence_pct": 32.9,
+    "appearances": 2,
+    "timestamps": [
+      "15:34",
+      "15:52"
+    ],
+    "tmdb_id": null,
+    "imdb_id": null,
+    "closest_name": "Ornella Marconi",
+    "db_photo": "N/A",
+    "extracted_face": "011_Unknown_Character_3.jpg"
+  },
+  {
+    "rank": 12,
+    "matched": false,
+    "name": "Unknown Character #4",
+    "profession": "Not in DB / Below Min Sim",
+    "country": "Unknown",
+    "confidence_pct": 32.8,
+    "appearances": 2,
+    "timestamps": [
+      "08:28",
+      "08:31"
+    ],
+    "tmdb_id": null,
+    "imdb_id": null,
+    "closest_name": "Erik Labossière",
+    "db_photo": "N/A",
+    "extracted_face": "012_Unknown_Character_4.jpg"
+  },
+  {
+    "rank": 13,
+    "matched": false,
+    "name": "Unknown Character #5",
+    "profession": "Not in DB / Below Min Sim",
+    "country": "Unknown",
+    "confidence_pct": 33.9,
+    "appearances": 2,
+    "timestamps": [
+      "11:52",
+      "12:01"
+    ],
+    "tmdb_id": null,
+    "imdb_id": null,
+    "closest_name": "Pär Lagerkvist",
+    "db_photo": "N/A",
+    "extracted_face": "013_Unknown_Character_5.jpg"
+  },
+  {
+    "rank": 14,
+    "matched": false,
+    "name": "Unknown Character #6",
+    "profession": "Not in DB / Below Min Sim",
+    "country": "Unknown",
+    "confidence_pct": 40.4,
+    "appearances": 1,
+    "timestamps": [
+      "02:15"
+    ],
+    "tmdb_id": null,
+    "imdb_id": null,
+    "closest_name": "Malaa",
+    "db_photo": "N/A",
+    "extracted_face": "014_Unknown_Character_6.jpg"
+  },
+  {
+    "rank": 15,
+    "matched": false,
+    "name": "Unknown Character #7",
+    "profession": "Not in DB / Below Min Sim",
+    "country": "Unknown",
+    "confidence_pct": 36.7,
+    "appearances": 1,
+    "timestamps": [
+      "07:36"
+    ],
+    "tmdb_id": null,
+    "imdb_id": null,
+    "closest_name": "Cristiano Leopardi",
+    "db_photo": "N/A",
+    "extracted_face": "015_Unknown_Character_7.jpg"
+  },
+  {
+    "rank": 16,
+    "matched": false,
+    "name": "Unknown Character #8",
+    "profession": "Not in DB / Below Min Sim",
+    "country": "Unknown",
+    "confidence_pct": 30.5,
+    "appearances": 1,
+    "timestamps": [
+      "08:40"
+    ],
+    "tmdb_id": null,
+    "imdb_id": null,
+    "closest_name": "Mauku Sencis",
+    "db_photo": "N/A",
+    "extracted_face": "016_Unknown_Character_8.jpg"
+  },
+  {
+    "rank": 17,
+    "matched": false,
+    "name": "Unknown Character #9",
+    "profession": "Not in DB / Below Min Sim",
+    "country": "Unknown",
+    "confidence_pct": 32.9,
+    "appearances": 1,
+    "timestamps": [
+      "03:48"
+    ],
+    "tmdb_id": null,
+    "imdb_id": null,
+    "closest_name": "Tamer Yiğit",
+    "db_photo": "N/A",
+    "extracted_face": "017_Unknown_Character_9.jpg"
+  },
+  {
+    "rank": 18,
+    "matched": false,
+    "name": "Unknown Character #10",
+    "profession": "Not in DB / Below Min Sim",
+    "country": "Unknown",
+    "confidence_pct": 29.4,
+    "appearances": 1,
+    "timestamps": [
+      "11:04"
+    ],
+    "tmdb_id": null,
+    "imdb_id": null,
+    "closest_name": "Nya Abbas Akup",
+    "db_photo": "N/A",
+    "extracted_face": "018_Unknown_Character_10.jpg"
+  },
+  {
+    "rank": 19,
+    "matched": false,
+    "name": "Unknown Character #11",
+    "profession": "Not in DB / Below Min Sim",
+    "country": "Unknown",
+    "confidence_pct": 30.4,
+    "appearances": 1,
+    "timestamps": [
+      "14:58"
+    ],
+    "tmdb_id": null,
+    "imdb_id": null,
+    "closest_name": "Allan Villafuerte",
+    "db_photo": "N/A",
+    "extracted_face": "019_Unknown_Character_11.jpg"
+  },
+  {
+    "rank": 20,
+    "matched": false,
+    "name": "Unknown Character #12",
+    "profession": "Not in DB / Below Min Sim",
+    "country": "Unknown",
+    "confidence_pct": 27.5,
+    "appearances": 1,
+    "timestamps": [
+      "15:55"
+    ],
+    "tmdb_id": null,
+    "imdb_id": null,
+    "closest_name": "Regitse Højgaard",
+    "db_photo": "N/A",
+    "extracted_face": "020_Unknown_Character_12.jpg"
+  },
+  {
+    "rank": 21,
+    "matched": false,
+    "name": "Unknown Character #13",
+    "profession": "Not in DB / Below Min Sim",
+    "country": "Unknown",
+    "confidence_pct": 32.6,
+    "appearances": 1,
+    "timestamps": [
+      "14:04"
+    ],
+    "tmdb_id": null,
+    "imdb_id": null,
+    "closest_name": "Naoto Yoshikawa",
+    "db_photo": "N/A",
+    "extracted_face": "021_Unknown_Character_13.jpg"
+  },
+  {
+    "rank": 22,
+    "matched": false,
+    "name": "Unknown Character #14",
+    "profession": "Not in DB / Below Min Sim",
+    "country": "Unknown",
+    "confidence_pct": 46.5,
+    "appearances": 1,
+    "timestamps": [
+      "09:31"
+    ],
+    "tmdb_id": null,
+    "imdb_id": null,
+    "closest_name": "Ana Beatriz Michele",
+    "db_photo": "N/A",
+    "extracted_face": "022_Unknown_Character_14.jpg"
+  },
+  {
+    "rank": 23,
+    "matched": false,
+    "name": "Unknown Character #15",
+    "profession": "Not in DB / Below Min Sim",
+    "country": "Unknown",
+    "confidence_pct": 29.8,
+    "appearances": 1,
+    "timestamps": [
+      "03:12"
+    ],
+    "tmdb_id": null,
+    "imdb_id": null,
+    "closest_name": "Valentin Trushchenko",
+    "db_photo": "N/A",
+    "extracted_face": "023_Unknown_Character_15.jpg"
+  },
+  {
+    "rank": 24,
+    "matched": false,
+    "name": "Unknown Character #16",
+    "profession": "Not in DB / Below Min Sim",
+    "country": "Unknown",
+    "confidence_pct": 45.1,
+    "appearances": 1,
+    "timestamps": [
+      "03:45"
+    ],
+    "tmdb_id": null,
+    "imdb_id": null,
+    "closest_name": "Jordan MacDonald",
+    "db_photo": "N/A",
+    "extracted_face": "024_Unknown_Character_16.jpg"
+  },
+  {
+    "rank": 25,
+    "matched": false,
+    "name": "Unknown Character #17",
+    "profession": "Not in DB / Below Min Sim",
+    "country": "Unknown",
+    "confidence_pct": 28.9,
+    "appearances": 1,
+    "timestamps": [
+      "14:37"
+    ],
+    "tmdb_id": null,
+    "imdb_id": null,
+    "closest_name": "Vanessa Aspillaga",
+    "db_photo": "N/A",
+    "extracted_face": "025_Unknown_Character_17.jpg"
+  },
+  {
+    "rank": 26,
+    "matched": false,
+    "name": "Unknown Character #18",
+    "profession": "Not in DB / Below Min Sim",
+    "country": "Unknown",
+    "confidence_pct": 34.6,
+    "appearances": 1,
+    "timestamps": [
+      "15:55"
+    ],
+    "tmdb_id": null,
+    "imdb_id": null,
+    "closest_name": "Isabella Celaya",
+    "db_photo": "N/A",
+    "extracted_face": "026_Unknown_Character_18.jpg"
+  },
+  {
+    "rank": 27,
+    "matched": false,
+    "name": "Unknown Character #19",
+    "profession": "Not in DB / Below Min Sim",
+    "country": "Unknown",
+    "confidence_pct": 28.2,
+    "appearances": 1,
+    "timestamps": [
+      "08:12"
+    ],
+    "tmdb_id": null,
+    "imdb_id": null,
+    "closest_name": "Holger Nederby",
+    "db_photo": "N/A",
+    "extracted_face": "027_Unknown_Character_19.jpg"
+  },
+  {
+    "rank": 28,
+    "matched": false,
+    "name": "Unknown Character #20",
+    "profession": "Not in DB / Below Min Sim",
+    "country": "Unknown",
+    "confidence_pct": 32.8,
+    "appearances": 1,
+    "timestamps": [
+      "14:34"
+    ],
+    "tmdb_id": null,
+    "imdb_id": null,
+    "closest_name": "Mark Marchillo",
+    "db_photo": "N/A",
+    "extracted_face": "028_Unknown_Character_20.jpg"
+  },
+  {
+    "rank": 29,
+    "matched": false,
+    "name": "Unknown Character #21",
+    "profession": "Not in DB / Below Min Sim",
+    "country": "Unknown",
+    "confidence_pct": 34.2,
+    "appearances": 1,
+    "timestamps": [
+      "14:40"
+    ],
+    "tmdb_id": null,
+    "imdb_id": null,
+    "closest_name": "Haven Tyler",
+    "db_photo": "N/A",
+    "extracted_face": "029_Unknown_Character_21.jpg"
+  },
+  {
+    "rank": 30,
+    "matched": false,
+    "name": "Unknown Character #22",
+    "profession": "Not in DB / Below Min Sim",
+    "country": "Unknown",
+    "confidence_pct": 27.7,
+    "appearances": 1,
+    "timestamps": [
+      "13:55"
+    ],
+    "tmdb_id": null,
+    "imdb_id": null,
+    "closest_name": "Lauretta Trefeu",
+    "db_photo": "N/A",
+    "extracted_face": "030_Unknown_Character_22.jpg"
+  },
+  {
+    "rank": 31,
+    "matched": false,
+    "name": "Unknown Character #23",
+    "profession": "Not in DB / Below Min Sim",
+    "country": "Unknown",
+    "confidence_pct": 39.3,
+    "appearances": 1,
+    "timestamps": [
+      "15:01"
+    ],
+    "tmdb_id": null,
+    "imdb_id": null,
+    "closest_name": "Anthony Tko",
+    "db_photo": "N/A",
+    "extracted_face": "031_Unknown_Character_23.jpg"
+  },
+  {
+    "rank": 32,
+    "matched": false,
+    "name": "Unknown Character #24",
+    "profession": "Not in DB / Below Min Sim",
+    "country": "Unknown",
+    "confidence_pct": 33.4,
+    "appearances": 1,
+    "timestamps": [
+      "14:40"
+    ],
+    "tmdb_id": null,
+    "imdb_id": null,
+    "closest_name": "Bruno",
+    "db_photo": "N/A",
+    "extracted_face": "032_Unknown_Character_24.jpg"
+  },
+  {
+    "rank": 33,
+    "matched": false,
+    "name": "Unknown Character #25",
+    "profession": "Not in DB / Below Min Sim",
+    "country": "Unknown",
+    "confidence_pct": 32.9,
+    "appearances": 1,
+    "timestamps": [
+      "14:34"
+    ],
+    "tmdb_id": null,
+    "imdb_id": null,
+    "closest_name": "Perpelea George Sebastian",
+    "db_photo": "N/A",
+    "extracted_face": "033_Unknown_Character_25.jpg"
+  },
+  {
+    "rank": 34,
+    "matched": false,
+    "name": "Unknown Character #26",
+    "profession": "Not in DB / Below Min Sim",
+    "country": "Unknown",
+    "confidence_pct": 32.1,
+    "appearances": 1,
+    "timestamps": [
+      "08:09"
+    ],
+    "tmdb_id": null,
+    "imdb_id": null,
+    "closest_name": "Stephen Campbell",
+    "db_photo": "N/A",
+    "extracted_face": "034_Unknown_Character_26.jpg"
+  },
+  {
+    "rank": 35,
+    "matched": false,
+    "name": "Unknown Character #27",
+    "profession": "Not in DB / Below Min Sim",
+    "country": "Unknown",
+    "confidence_pct": 32.6,
+    "appearances": 1,
+    "timestamps": [
+      "08:06"
+    ],
+    "tmdb_id": null,
+    "imdb_id": null,
+    "closest_name": "Devansh Mishra",
+    "db_photo": "N/A",
+    "extracted_face": "035_Unknown_Character_27.jpg"
+  }
+]
