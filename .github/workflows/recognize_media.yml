@@ -41,25 +41,35 @@ jobs:
           python-version: "3.12"
           cache: "pip"
 
-      - name: Restore cached ONNX models (det_10g.onnx + w600k_r50.onnx)
+      - name: Restore cached ONNX models & face database
         uses: actions/cache@v4
         with:
-          path: data/models
-          key: ent-onnx-models-v1
+          path: |
+            data/models
+            data/face_index.npz
+            data/face_index_meta.json
+            data/people.json
+          key: ent-db-models-v1
 
       - name: Install headless dependencies (no GUI)
         run: |
           python -m pip install --upgrade pip
           pip install requests numpy opencv-python-headless onnxruntime yt-dlp
 
-      - name: Download .npz / people.json if provided via URL
+      - name: Download .npz / people.json from GitHub Release v1.0-database (or custom URL)
         run: |
           mkdir -p data
-          if [ -n "${{ inputs.npz_url }}" ] && [ ! -f data/face_index.npz ]; then
-            curl -L "${{ inputs.npz_url }}" -o data/face_index.npz
+          NPZ_URL="${{ inputs.npz_url || 'https://github.com/srtfile/donkabonka/releases/download/v1.0-database/face_index.npz' }}"
+          PEOPLE_URL="${{ inputs.people_url || 'https://github.com/srtfile/donkabonka/releases/download/v1.0-database/people.json' }}"
+          META_URL="https://github.com/srtfile/donkabonka/releases/download/v1.0-database/face_index_meta.json"
+          if [ ! -f data/face_index.npz ]; then
+            curl -fL "${NPZ_URL}" -o data/face_index.npz
           fi
-          if [ -n "${{ inputs.people_url }}" ] && [ ! -f data/people.json ]; then
-            curl -L "${{ inputs.people_url }}" -o data/people.json
+          if [ ! -f data/people.json ]; then
+            curl -fL "${PEOPLE_URL}" -o data/people.json
+          fi
+          if [ ! -f data/face_index_meta.json ]; then
+            curl -fL "${META_URL}" -o data/face_index_meta.json || true
           fi
 
       - name: Extract Highest-HD Straight Front-Face Humans (0s -> End) & Match with .npz
