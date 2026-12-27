@@ -73,6 +73,8 @@ jobs:
           fi
 
       - name: Extract Highest-HD Straight Front-Face Humans (0s -> End) & Match with .npz
+        env:
+          YOUTUBE_COOKIES: ${{ secrets.YOUTUBE_COOKIES }}
         run: |
           python recognizer.py \
             --source "${{ inputs.media_url }}" \

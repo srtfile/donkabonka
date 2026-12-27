@@ -1012,9 +1012,23 @@ class EntertainmentFaceRecognizer:
                 "-f",
                 "bestvideo[ext=mp4]/best[ext=mp4]/best",
                 "--no-playlist",
+                "--js-runtimes",
+                "node",
+                "--extractor-args",
+                "youtube:player_client=android,web",
                 "-o",
                 out_template,
             ]
+            # Support optional cookies.txt (or YOUTUBE_COOKIES env var) for authenticated YouTube downloads
+            cookies_file = self.data_dir / "cookies.txt"
+            env_cookies = os.getenv("YOUTUBE_COOKIES", "").strip()
+            if env_cookies and not cookies_file.exists():
+                tmp_cookies = Path(tmp_dir) / "cookies.txt"
+                tmp_cookies.write_text(env_cookies, encoding="utf-8")
+                cookies_file = tmp_cookies
+            if cookies_file.exists() and cookies_file.stat().st_size > 0:
+                cmd += ["--cookies", str(cookies_file)]
+
             if stream_headers.get("Referer"):
                 cmd += ["--referer", stream_headers["Referer"]]
             if stream_headers.get("User-Agent"):
