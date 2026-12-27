@@ -151,6 +151,60 @@ def _try_companion_server(embed_url: str) -> dict[str, Any] | None:
     return None
 
 
+def _extract_streamtape(html_text: str, page_url: str, headers: dict[str, str], sess: requests.Session) -> dict[str, Any] | None:
+    """
+    Extracts direct MP4 URL from Streamtape and all its mirror domains (streamtape.com, advtpe.com, etc.)
+    by evaluating the `getElementById('botlink'|'robotlink'|'ideoolink').innerHTML = ...substring(n)` assignments.
+    """
+    if "get_video?" not in html_text:
+        return None
+    # Match assignments like: getElementById('robotlink').innerHTML = '//advt' + ('xcdpe.com/get_video?...').substring(2).substring(1);
+    pat = re.compile(
+        r"""getElementById\(\s*['"](?:botlink|robotlink|norobotlink|ideoolink)['"]\s*\)\.innerHTML\s*=\s*([^;]+);""",
+        re.IGNORECASE,
+    )
+    candidates: list[str] = []
+    for m in pat.finditer(html_text):
+        expr = m.group(1)
+        # Split top-level '+' concatenation parts
+        parts = [p.strip() for p in expr.split("+")]
+        built = ""
+        for part in parts:
+            # Handle ('string').substring(a).substring(b)...
+            sm = re.match(r"""^\(?\s*['"]([^'"]*)['"]\s*\)?((?:\.substring\(\d+\))*)$""", part)
+            if sm:
+                val = sm.group(1)
+                for sub_n in re.findall(r"\.substring\((\d+)\)", sm.group(2)):
+                    val = val[int(sub_n):]
+                built += val
+        if "get_video?" in built:
+            if built.startswith("//"):
+                url = "https:" + built
+            elif built.startswith("/"):
+                url = "https:/" + built if not built.startswith("//") else "https:" + built
+            elif not built.startswith("http"):
+                url = urljoin(page_url, built)
+            else:
+                url = built
+            if "stream=1" not in url:
+                url = url + ("&stream=1" if "?" in url else "?stream=1")
+            if url not in candidates:
+                candidates.append(url)
+
+    # Prefer last assignments (botlink / robotlink overwrite earlier decoys)
+    for url in reversed(candidates):
+        kind = verify_stream(url, headers, session=sess)
+        if kind:
+            log.info("Resolved Streamtape embed -> %s stream (%s)", kind.upper(), url[:90])
+            return {
+                "stream_url": url,
+                "type": kind,
+                "headers": headers,
+                "provider": "streamtape",
+            }
+    return None
+
+
 def resolve_embed_stream(embed_url: str) -> dict[str, Any] | None:
     """
     Resolves an embed URL into a verified direct HLS (.m3u8) or MP4 stream URL + required headers
@@ -181,6 +235,19 @@ def resolve_embed_stream(embed_url: str) -> dict[str, Any] | None:
         except Exception:
             pass
 
+    page = urlparse(r.url)
+    origin = f"{page.scheme}://{page.netloc}"
+    headers = {
+        "User-Agent": UA,
+        "Referer": f"{origin}/",
+        "Origin": origin,
+    }
+
+    # 1) Try Streamtape / mirror domains (streamtape.com, advtpe.com, etc.)
+    st_res = _extract_streamtape(html_text, r.url, headers, sess)
+    if st_res is not None:
+        return st_res
+
     combined = (
         html_text
         + "\n"
@@ -204,14 +271,6 @@ def resolve_embed_stream(embed_url: str) -> dict[str, Any] | None:
         {urljoin(r.url, u.strip()) for u in found if u.strip()},
         key=lambda u: ".m3u8" not in u.lower(),
     )
-
-    page = urlparse(r.url)
-    origin = f"{page.scheme}://{page.netloc}"
-    headers = {
-        "User-Agent": UA,
-        "Referer": f"{origin}/",
-        "Origin": origin,
-    }
 
     for link in links:
         kind = verify_stream(link, headers, session=sess)
