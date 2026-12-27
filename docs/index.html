@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Donkabonka — Auto HD Human Face Matcher</title>
+  <style>
+    :root {
+      --bg: #0d1117; --panel: #161b22; --card: #0f141c; --border: #2b313a;
+      --text: #e6edf3; --muted: #8b949e; --accent: #58a6ff;
+      --green: #238636; --green-h: #2ea043;
+      --high: #3fb950; --med: #d29922; --low: #f85149;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 24px; background: var(--bg); color: var(--text);
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    }
+    .wrap { max-width: 1240px; margin: 0 auto; }
+    .panel {
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: 12px; padding: 18px 20px; margin-bottom: 16px;
+    }
+    .head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+    h1 { margin: 0; font-size: 20px; color: #fff; }
+    .badge {
+      background: #1c2333; border: 1px solid #2b3a55; color: #79c0ff;
+      padding: 5px 12px; border-radius: 999px; font-size: 12px; font-weight: 600;
+    }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; align-items: center; }
+    input {
+      background: #0d1117; border: 1px solid #30363d; border-radius: 7px;
+      padding: 9px 12px; color: var(--text); font-size: 13px;
+    }
+    input:focus { outline: none; border-color: var(--accent); }
+    .grow { flex: 1; min-width: 240px; }
+    .sm { width: 120px; }
+    .md { width: 220px; }
+    button {
+      background: #21262d; border: 1px solid #363b42; border-radius: 7px;
+      padding: 9px 15px; color: var(--text); font-weight: 600; font-size: 13px; cursor: pointer;
+    }
+    button:hover { background: #30363d; }
+    button.primary { background: var(--green); border-color: var(--green-h); color: #fff; }
+    button.primary:hover { background: var(--green-h); }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .status-bar {
+      margin-top: 12px; padding: 10px 12px; background: #0d1117; border: 1px solid #2b313a;
+      border-radius: 8px; font-size: 13px; color: #c9d1d9; display: none;
+    }
+    .status-bar a { color: var(--accent); }
+    h2 { font-size: 16px; color: #c9d1d9; margin: 20px 0 12px; }
+    .grid {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(460px, 1fr)); gap: 14px;
+    }
+    .card {
+      display: flex; gap: 14px; background: var(--panel); border: 1px solid var(--border);
+      border-radius: 10px; padding: 14px; align-items: flex-start;
+    }
+    .card.unmatched { border-style: dashed; opacity: 0.92; }
+    .thumbs { display: flex; gap: 8px; flex-shrink: 0; }
+    .thumb-col { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+    .thumb-col img, .no-img {
+      width: 84px; height: 108px; object-fit: cover; border-radius: 7px;
+      border: 1px solid #30363d; background: #0d1117;
+    }
+    .no-img {
+      display: flex; align-items: center; justify-content: center;
+      color: var(--muted); font-size: 11px; text-align: center; padding: 6px;
+    }
+    .thumb-cap { font-size: 11px; color: var(--muted); }
+    .info { flex: 1; min-width: 0; }
+    .card-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+    .rank {
+      background: #21262d; color: var(--accent); padding: 2px 8px;
+      border-radius: 6px; font-size: 12px; font-weight: 700;
+    }
+    .card-head h3 { margin: 0; font-size: 16px; color: #fff; }
+    .bar-wrap { height: 7px; background: #21262d; border-radius: 4px; overflow: hidden; margin-bottom: 10px; }
+    .bar.high { height: 100%; background: var(--high); }
+    .bar.med  { height: 100%; background: var(--med); }
+    .bar.low  { height: 100%; background: var(--low); }
+    .pills { display: flex; flex-wrap: wrap; gap: 6px; }
+    .pill {
+      background: #21262d; color: #c9d1d9; border-radius: 6px;
+      padding: 3px 8px; font-size: 11.5px; text-decoration: none;
+    }
+    .pill.high { background: rgba(63,185,80,0.16); color: #3fb950; font-weight: 600; }
+    .pill.med  { background: rgba(210,153,34,0.16); color: #d29922; font-weight: 600; }
+    .pill.low  { background: rgba(248,81,73,0.16); color: #f85149; font-weight: 600; }
+    .pill.link { background: rgba(88,166,255,0.15); color: #79c0ff; }
+    .pill.imdb { background: rgba(245,197,24,0.16); color: #f5c518; }
+    .muted { color: var(--muted); font-size: 12px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="panel">
+      <div class="head">
+        <h1>Donkabonka — Auto HD Human Face Matcher</h1>
+        <span class="badge" id="statusBadge">Ready</span>
+      </div>
+
+      <div class="row">
+        <input id="ghToken" type="password" class="grow" placeholder="GitHub Token (ghp_... saved locally in your browser only)">
+        <input id="ghRepo" type="text" class="md" value="srtfile/donkabonka" placeholder="owner/repo">
+        <input id="threshold" type="text" class="sm" value="0.40" placeholder="Min Sim (0.40)">
+      </div>
+
+      <div class="row">
+        <input id="mediaUrl" type="text" class="grow" placeholder="Paste any streaming link (.m3u8, MP4, YouTube, or web image URL)...">
+        <button id="runBtn" class="primary">Auto-Analyze Full Video (0s → End)</button>
+        <button id="loadBtn">Load Latest Results</button>
+      </div>
+
+      <div class="row">
+        <input id="npzUrl" type="text" class="grow" placeholder="Optional: direct URL to face_index.npz (if >100MB)">
+        <input id="peopleUrl" type="text" class="grow" placeholder="Optional: direct URL to people.json (if >100MB)">
+      </div>
+
+      <div id="statusBar" class="status-bar"></div>
+    </div>
+
+    <div class="panel" id="filterPanel" style="display:none;">
+      <div class="row" style="margin-top:0;">
+        <input id="filterInput" type="text" class="grow" placeholder="Filter matched / unmatched results by name, profession, country, TMDB/IMDb ID...">
+        <span class="muted" id="summaryTxt"></span>
+      </div>
+    </div>
+
+    <div id="resultsRoot"></div>
+  </div>
+
+  <script>
+    const $ = id => document.getElementById(id);
+
+    // Restore saved settings from localStorage (never stored in repo code)
+    $("ghToken").value = localStorage.getItem("dk_gh_token") || "";
+    $("ghRepo").value = localStorage.getItem("dk_gh_repo") || "srtfile/donkabonka";
+    $("npzUrl").value = localStorage.getItem("dk_npz_url") || "";
+    $("peopleUrl").value = localStorage.getItem("dk_people_url") || "";
+
+    function saveSettings() {
+      localStorage.setItem("dk_gh_token", $("ghToken").value.trim());
+      localStorage.setItem("dk_gh_repo", $("ghRepo").value.trim());
+      localStorage.setItem("dk_npz_url", $("npzUrl").value.trim());
+      localStorage.setItem("dk_people_url", $("peopleUrl").value.trim());
+    }
+
+    function setStatus(htmlMsg, badge) {
+      $("statusBar").style.display = "block";
+      $("statusBar").innerHTML = htmlMsg;
+      if (badge) $("statusBadge").textContent = badge;
+    }
+
+    function esc(s) {
+      return String(s ?? "").replace(/[&<>"']/g, m => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[m]));
+    }
+
+    async function ghFetch(url, opts = {}) {
+      const token = $("ghToken").value.trim();
+      const headers = Object.assign({ "Accept": "application/vnd.github+json" }, opts.headers || {});
+      if (token) headers["Authorization"] = `Bearer ${token}`;
+      const res = await fetch(url, Object.assign({}, opts, { headers }));
+      if (!res.ok) {
+        const txt = await res.text();
+        throw new Error(`GitHub API ${res.status}: ${txt.slice(0, 240)}`);
+      }
+      return res.status === 204 ? null : res.json();
+    }
+
+    async function loadLatestResults() {
+      saveSettings();
+      const repo = $("ghRepo").value.trim();
+      const token = $("ghToken").value.trim();
+      if (!repo) return setStatus("Please enter owner/repo.", "Error");
+
+      try {
+        setStatus("Fetching latest results from GitHub...", "Loading...");
+        const apiUrl = `https://api.github.com/repos/${repo}/contents/docs/latest/results.json`;
+        const fileObj = await ghFetch(apiUrl);
+        const jsonStr = new TextDecoder().decode(Uint8Array.from(atob(fileObj.content.replace(/\n/g, "")), c => c.charCodeAt(0)));
+        const rows = JSON.parse(jsonStr);
+
+        let meta = {};
+        try {
+          const mObj = await ghFetch(`https://api.github.com/repos/${repo}/contents/docs/latest/meta.json`);
+          meta = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(mObj.content.replace(/\n/g, "")), c => c.charCodeAt(0))));
+        } catch (_) {}
+
+        renderResults(rows, repo, meta);
+        setStatus(
+          `Loaded <b>${rows.length}</b> result(s)` +
+          (meta.updated_at ? ` • Updated ${esc(meta.updated_at)}` : "") +
+          (meta.media_url ? `<br><span class="muted">Source: ${esc(meta.media_url)}</span>` : ""),
+          "Loaded"
+        );
+      } catch (err) {
+        setStatus(`Could not load latest results yet: ${esc(err.message)}`, "No Results");
+      }
+    }
+
+    function renderResults(rows, repo, meta) {
+      const matched = rows.filter(r => r.matched);
+      const unmatched = rows.filter(r => !r.matched);
+      $("filterPanel").style.display = "block";
+      $("summaryTxt").textContent = `${matched.length} matched • ${unmatched.length} unmatched`;
+
+      const rawBase = `https://raw.githubusercontent.com/${repo}/main/docs/latest/faces/`;
+
+      function cardHtml(rank, r, isMatched) {
+        const sim = Number(r.confidence_pct || 0) / 100;
+        const pct = Math.round(sim * 100);
+        const barCls = sim >= 0.65 ? "high" : (sim >= 0.45 ? "med" : "low");
+        const inImg = r.extracted_face ? `${rawBase}${encodeURIComponent(r.extracted_face)}` : "";
+        const dbImg = (r.db_photo && String(r.db_photo).startsWith("http")) ? r.db_photo : "";
+
+        let thumbs = "";
+        if (isMatched) {
+          if (inImg) thumbs += `<div class="thumb-col"><img src="${esc(inImg)}" loading="lazy"><span class="thumb-cap">Input Face</span></div>`;
+          thumbs += dbImg
+            ? `<div class="thumb-col"><img src="${esc(dbImg)}" loading="lazy"><span class="thumb-cap">Database</span></div>`
+            : `<div class="thumb-col"><div class="no-img">DB Photo</div><span class="thumb-cap">Database</span></div>`;
+        } else {
+          thumbs += inImg
+            ? `<div class="thumb-col"><img src="${esc(inImg)}" loading="lazy"><span class="thumb-cap">Unmatched</span></div>`
+            : `<div class="thumb-col"><div class="no-img">No Face</div><span class="thumb-cap">Unmatched</span></div>`;
+        }
+
+        const pills = [];
+        if (isMatched) {
+          pills.push(`<span class="pill ${barCls}">${pct}% (${sim.toFixed(3)})</span>`);
+          if (r.profession) pills.push(`<span class="pill">${esc(r.profession)}</span>`);
+          if (r.country && r.country !== "Unknown") pills.push(`<span class="pill">${esc(r.country)}</span>`);
+          if (r.tmdb_id) pills.push(`<a class="pill link" href="https://www.themoviedb.org/person/${r.tmdb_id}" target="_blank">TMDB #${r.tmdb_id}</a>`);
+          if (r.imdb_id) pills.push(`<a class="pill link imdb" href="https://www.imdb.com/name/${esc(r.imdb_id)}/" target="_blank">IMDb ${esc(r.imdb_id)}</a>`);
+        } else {
+          pills.push(`<span class="pill low">Closest DB: ${esc(r.closest_name || "None")} (${sim.toFixed(3)})</span>`);
+        }
+        if (r.appearances) pills.push(`<span class="pill">Frames: ${r.appearances}</span>`);
+        if (Array.isArray(r.timestamps) && r.timestamps.length) {
+          pills.push(`<span class="pill">At: ${esc(r.timestamps.slice(0, 5).join(", "))}</span>`);
+        }
+
+        const searchStr = esc(`${r.name || ""} ${r.profession || ""} ${r.country || ""} ${r.tmdb_id || ""} ${r.imdb_id || ""}`.toLowerCase());
+        return `
+          <div class="card ${isMatched ? "matched" : "unmatched"}" data-search="${searchStr}">
+            <div class="thumbs">${thumbs}</div>
+            <div class="info">
+              <div class="card-head"><span class="rank">${isMatched ? "#" + rank : "?"}</span><h3>${esc(r.name)}</h3></div>
+              ${isMatched ? `<div class="bar-wrap"><div class="bar ${barCls}" style="width:${Math.max(2, Math.min(100, pct))}%"></div></div>` : ""}
+              <div class="pills">${pills.join("")}</div>
+            </div>
+          </div>`;
+      }
+
+      let html = `<h2>Matched People (${matched.length})</h2><div class="grid">${
+        matched.length ? matched.map((r, i) => cardHtml(i + 1, r, true)).join("") : `<div class="muted">No matched people above threshold.</div>`
+      }</div>`;
+
+      if (unmatched.length) {
+        html += `<h2>Unmatched Human Characters (${unmatched.length})</h2><div class="grid">${
+          unmatched.map((r, i) => cardHtml(i + 1, r, false)).join("")
+        }</div>`;
+      }
+      $("resultsRoot").innerHTML = html;
+    }
+
+    async function triggerAndWait() {
+      saveSettings();
+      const token = $("ghToken").value.trim();
+      const repo = $("ghRepo").value.trim();
+      const mediaUrl = $("mediaUrl").value.trim();
+      const threshold = $("threshold").value.trim() || "0.40";
+      const npzUrl = $("npzUrl").value.trim();
+      const peopleUrl = $("peopleUrl").value.trim();
+
+      if (!token) return setStatus("Please paste your GitHub Token first.", "Token Needed");
+      if (!mediaUrl) return setStatus("Please paste a streaming link (.m3u8, MP4, YouTube, or image URL).", "URL Needed");
+
+      $("runBtn").disabled = true;
+      const startTime = Date.now();
+      try {
+        setStatus("Triggering GitHub Actions full-video HD human scan...", "Starting...");
+        await ghFetch(`https://api.github.com/repos/${repo}/actions/workflows/recognize_media.yml/dispatches`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ref: "main",
+            inputs: { media_url: mediaUrl, threshold, npz_url: npzUrl, people_url: peopleUrl },
+          }),
+        });
+
+        setStatus("Workflow dispatched! Waiting for GitHub runner to pick up job...", "Queued");
+        let runId = null;
+        let runHtmlUrl = "";
+
+        for (let attempt = 0; attempt < 180; attempt++) {
+          await new Promise(r => setTimeout(r, 5000));
+          const runs = await ghFetch(`https://api.github.com/repos/${repo}/actions/workflows/recognize_media.yml/runs?per_page=5`);
+          const list = runs.workflow_runs || [];
+          const run = runId ? list.find(x => x.id === runId) : list.find(x => new Date(x.created_at).getTime() >= startTime - 15000);
+          if (!run) continue;
+          runId = run.id;
+          runHtmlUrl = run.html_url;
+          const secs = Math.round((Date.now() - startTime) / 1000);
+          setStatus(
+            `Workflow <b>#${run.id}</b>: <b>${esc(run.status)}</b> (${secs}s elapsed) — ` +
+            `<a href="${esc(runHtmlUrl)}" target="_blank">View Live Logs</a>`,
+            run.status
+          );
+          if (run.status === "completed") {
+            if (run.conclusion !== "success") {
+              throw new Error(`Workflow finished with conclusion: ${run.conclusion}`);
+            }
+            await loadLatestResults();
+            break;
+          }
+        }
+      } catch (err) {
+        setStatus(`Error: ${esc(err.message)}`, "Failed");
+      } finally {
+        $("runBtn").disabled = false;
+      }
+    }
+
+    $("runBtn").addEventListener("click", triggerAndWait);
+    $("loadBtn").addEventListener("click", loadLatestResults);
+    $("filterInput").addEventListener("input", e => {
+      const v = e.target.value.trim().toLowerCase();
+      document.querySelectorAll(".card").forEach(c => {
+        c.style.display = (!v || (c.dataset.search || "").includes(v)) ? "" : "none";
+      });
+    });
+  </script>
+</body>
+</html>

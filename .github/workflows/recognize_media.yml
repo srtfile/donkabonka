@@ -23,6 +23,9 @@ on:
         default: ""
         type: string
 
+permissions:
+  contents: write
+
 jobs:
   recognize:
     runs-on: ubuntu-latest
@@ -67,7 +70,22 @@ jobs:
             --threshold "${{ inputs.threshold || '0.40' }}" \
             --save-dir results
 
-      - name: Upload Extracted HD Human Faces & Match Report Artifact
+      - name: Publish latest results for HTML webpage auto-load
+        run: |
+          rm -rf docs/latest
+          mkdir -p docs/latest
+          cp -r results/* docs/latest/
+          python -c "import json, time; open('docs/latest/meta.json','w').write(json.dumps({'media_url': '${{ inputs.media_url }}', 'run_id': '${{ github.run_id }}', 'updated_at': time.strftime('%Y-%m-%d %H:%M:%S UTC', time.gmtime())}, indent=2))"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/latest
+          if ! git diff --cached --quiet; then
+            git commit -m "Update latest recognition results (run ${{ github.run_id }}) [skip ci]"
+            git push
+          fi
+
+      - name: Upload Extracted HD Human Faces & HTML Report Artifact
         uses: actions/upload-artifact@v4
         with:
           name: recognition-results
