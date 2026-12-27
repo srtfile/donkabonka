@@ -661,6 +661,7 @@ class EntertainmentFaceRecognizer:
         sample_interval_sec: float = 2.0,
         num_frames: int | None = None,
         full_scan: bool = False,
+        max_minutes: float = 0.0,
         progress_cb: Callable[[int, int], None] | None = None,
         cancel_check: Callable[[], bool] | None = None,
         include_unknown: bool = True,
@@ -671,20 +672,32 @@ class EntertainmentFaceRecognizer:
 
         fps = cap.get(cv2.CAP_PROP_FPS) or 25.0
         total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+        if max_minutes and max_minutes > 0.0:
+            limit_frames = max(1, int(round(max_minutes * 60.0 * fps)))
+            effective_total = min(total_frames, limit_frames) if total_frames > 0 else limit_frames
+            log.info(
+                "Limiting video processing to first %.1f minute(s) (%d/%d frames).",
+                max_minutes,
+                effective_total,
+                total_frames,
+            )
+        else:
+            effective_total = total_frames
+
         frames: list[tuple[float, np.ndarray]] = []
         self.last_preview_frame_jpg = None
         best_preview_clarity = -1.0
 
         try:
-            if not full_scan and num_frames is not None and num_frames > 0 and total_frames > 0:
+            if not full_scan and num_frames is not None and num_frames > 0 and effective_total > 0:
                 if num_frames == 1:
                     positions = [0]
                 else:
                     positions = sorted({
-                        min(total_frames - 1, int(round(i * (total_frames - 1) / (num_frames - 1))))
+                        min(effective_total - 1, int(round(i * (effective_total - 1) / (num_frames - 1))))
                         for i in range(num_frames)
                     })
-                log.info("Sampling %d clean HD frames from 0s to end (%d total frames)...", len(positions), total_frames)
+                log.info("Sampling %d clean HD frames from 0s to %s...", len(positions), format_timestamp(effective_total / fps))
                 for idx, pos in enumerate(positions, start=1):
                     if cancel_check and cancel_check():
                         break
@@ -711,15 +724,18 @@ class EntertainmentFaceRecognizer:
             else:
                 step = max(1, int(round(fps * sample_interval_sec)))
                 log.info(
-                    "Full video scan from 0s to end (every %.1fs, %d total frames)...",
+                    "Scanning video 0s -> %s (every %.1fs, %d frames)...",
+                    format_timestamp(effective_total / fps) if effective_total > 0 else "end",
                     sample_interval_sec,
-                    total_frames,
+                    effective_total,
                 )
                 frame_idx = 0
                 while True:
                     if cancel_check and cancel_check():
                         break
-                    if frame_idx % step == 0 or (total_frames > 0 and frame_idx == total_frames - 1):
+                    if effective_total > 0 and frame_idx >= effective_total:
+                        break
+                    if frame_idx % step == 0 or (effective_total > 0 and frame_idx == effective_total - 1):
                         ret, frame = cap.read()
                         if not ret:
                             break
@@ -727,8 +743,8 @@ class EntertainmentFaceRecognizer:
                         if sc > 0.0:
                             best_preview_clarity = self._update_best_preview(frame, sc, best_preview_clarity)
                             frames.append((frame_idx / fps, frame))
-                        if progress_cb and total_frames > 0:
-                            progress_cb(min(frame_idx, total_frames), total_frames * 2)
+                        if progress_cb and effective_total > 0:
+                            progress_cb(min(frame_idx, effective_total), effective_total * 2)
                     else:
                         if not cap.grab():
                             break
@@ -736,7 +752,7 @@ class EntertainmentFaceRecognizer:
         finally:
             cap.release()
 
-        log.info("Extracted %d clean HD frames from video (0s -> end).", len(frames))
+        log.info("Extracted %d clean HD frames from video.", len(frames))
         return self._analyze_frames_batched(
             frames,
             progress_cb=progress_cb,
@@ -750,6 +766,7 @@ class EntertainmentFaceRecognizer:
         m3u8_url: str,
         num_frames: int = 60,
         full_scan: bool = False,
+        max_minutes: float = 0.0,
         progress_cb: Callable[[int, int], None] | None = None,
         extra_headers: dict[str, str] | None = None,
         proxy_url: str | None = None,
@@ -800,13 +817,35 @@ class EntertainmentFaceRecognizer:
             except requests.RequestException:
                 init_bytes = b""
 
-        seg_urls = [
-            urllib.parse.urljoin(m3u8_url, ln.strip())
-            for ln in text.splitlines()
-            if ln.strip() and not ln.strip().startswith("#")
-        ]
+        seg_urls: list[str] = []
+        seg_durs: list[float] = []
+        last_dur = 4.0
+        for ln in text.splitlines():
+            s = ln.strip()
+            if not s:
+                continue
+            if s.startswith("#EXTINF:"):
+                try:
+                    last_dur = float(s.split(":", 1)[1].split(",", 1)[0])
+                except ValueError:
+                    last_dur = 4.0
+            elif not s.startswith("#"):
+                seg_urls.append(urllib.parse.urljoin(m3u8_url, s))
+                seg_durs.append(last_dur)
         if not seg_urls:
             return []
+
+        if max_minutes and max_minutes > 0.0:
+            max_sec = max_minutes * 60.0
+            cum = 0.0
+            cut = 0
+            for d in seg_durs:
+                cum += d
+                cut += 1
+                if cum >= max_sec:
+                    break
+            seg_urls = seg_urls[: max(1, cut)]
+            log.info("Limiting HLS scan to first %.1f minute(s) (%d segments).", max_minutes, len(seg_urls))
 
         n = len(seg_urls)
         if full_scan or num_frames <= 0 or num_frames >= n:
@@ -942,30 +981,102 @@ class EntertainmentFaceRecognizer:
             include_unknown=include_unknown,
         )
 
+    @staticmethod
+    def _extract_gdrive_file_id(url: str) -> str | None:
+        if "drive.google.com" not in url.lower() and "drive.usercontent.google.com" not in url.lower():
+            return None
+        for pat in (r"/file/d/([a-zA-Z0-9_-]{15,})", r"[?&]id=([a-zA-Z0-9_-]{15,})"):
+            m = re.search(pat, url)
+            if m:
+                return m.group(1)
+        return None
+
+    @staticmethod
+    def _download_gdrive_video(
+        file_id: str,
+        dest: Path,
+        progress_cb: Callable[[int, int], None] | None = None,
+    ) -> Path:
+        """Downloads a public Google Drive video directly (handles large-file confirm=t bypass)."""
+        dl_url = f"https://drive.usercontent.google.com/download?id={file_id}&export=download&confirm=t"
+        log.info("Downloading public Google Drive video (id=%s) using direct IP...", file_id)
+        sess = requests.Session()
+        sess.headers.update({"User-Agent": UA})
+        resp = sess.get(dl_url, stream=True, timeout=(15, 120), allow_redirects=True)
+        resp.raise_for_status()
+
+        ctype = (resp.headers.get("Content-Type") or "").lower()
+        if "text/html" in ctype:
+            html_head = resp.text[:4000]
+            m_uuid = re.search(r'name="uuid"\s+value="([^"]+)"', html_head)
+            if m_uuid:
+                dl_url2 = f"{dl_url}&uuid={m_uuid.group(1)}"
+                resp = sess.get(dl_url2, stream=True, timeout=(15, 120), allow_redirects=True)
+                resp.raise_for_status()
+            else:
+                raise RuntimeError("Google Drive link returned HTML instead of video (ensure sharing is set to 'Anyone with the link').")
+
+        total_bytes = int(resp.headers.get("Content-Length") or 0)
+        written = 0
+        last_pct = -1
+        with dest.open("wb") as fh:
+            for chunk in resp.iter_content(chunk_size=1024 * 512):
+                if not chunk:
+                    continue
+                fh.write(chunk)
+                written += len(chunk)
+                if total_bytes > 0:
+                    pct = int(written * 100 / total_bytes)
+                    if pct >= last_pct + 10 or pct == 100:
+                        last_pct = pct
+                        log.info("  Google Drive download: %d%% (%.1f / %.1f MB)", pct, written / 1048576, total_bytes / 1048576)
+                    if progress_cb:
+                        progress_cb(min(written, total_bytes), total_bytes * 4)
+        if written == 0:
+            raise RuntimeError("Google Drive download produced an empty file.")
+        log.info("Downloaded Google Drive video: %.1f MB", written / 1048576)
+        return dest
+
     def recognize_online_video(
         self,
         url: str,
         sample_interval_sec: float = 2.0,
         num_frames: int = 60,
         full_scan: bool = False,
+        max_minutes: float = 0.0,
         progress_cb: Callable[[int, int], None] | None = None,
         cancel_check: Callable[[], bool] | None = None,
         include_unknown: bool = True,
     ) -> list[VideoPersonAppearance]:
         """
-        Analyzes an online video in highest HD from first second to last second.
+        Analyzes an online video in highest HD.
         Supports:
-          - Hoster Embed URLs (auto-resolves fresh same-IP .m3u8 / .mp4 + Referer headers!)
+          - Public Google Drive video links (direct IP download!)
+          - Hoster Embed URLs (direct IP first, residential proxy fallback)
           - Direct HLS (.m3u8) streams
           - YouTube / Vimeo / social URLs via yt-dlp
           - Direct MP4 URLs
         """
+        # 1) Public Google Drive video link (direct IP)
+        gdrive_id = self._extract_gdrive_file_id(url)
+        if gdrive_id:
+            with tempfile.TemporaryDirectory(prefix="entface_gdrive_") as tmp_dir:
+                vid_path = self._download_gdrive_video(gdrive_id, Path(tmp_dir) / "gdrive_video.mp4", progress_cb=progress_cb)
+                return self.recognize_video_file(
+                    vid_path,
+                    sample_interval_sec=sample_interval_sec,
+                    num_frames=num_frames,
+                    full_scan=full_scan,
+                    max_minutes=max_minutes,
+                    progress_cb=progress_cb,
+                    cancel_check=cancel_check,
+                    include_unknown=include_unknown,
+                )
+
         stream_url = url
         stream_headers: dict[str, str] = {"User-Agent": UA}
         stream_proxy: str | None = None
 
-        # If this looks like a hoster embed page (not already a direct .m3u8/.mp4 or YouTube/Vimeo),
-        # resolve the fresh same-IP stream URL + required Referer headers (direct IP first, then residential proxy)!
         low = url.lower()
         is_direct_media = (".m3u8" in low) or urlparse_path_endswith(low, (".mp4", ".mkv", ".webm", ".mov", ".avi"))
         is_yt_like = any(h in low for h in ("youtube.com", "youtu.be", "vimeo.com", "tiktok.com", "twitch.tv"))
@@ -980,7 +1091,7 @@ class EntertainmentFaceRecognizer:
         if ".m3u8" in stream_url.lower():
             log.info(
                 "Scanning HD HLS (.m3u8) stream (%s): %s",
-                "FULL VIDEO 0s->end" if full_scan else f"{num_frames} segments 0s->end",
+                f"FIRST {max_minutes:.1f} MIN" if max_minutes > 0 else ("FULL VIDEO 0s->end" if full_scan else f"{num_frames} segments 0s->end"),
                 stream_url,
             )
             frames: list[tuple[float, np.ndarray]] = []
@@ -989,6 +1100,7 @@ class EntertainmentFaceRecognizer:
                     stream_url,
                     num_frames=num_frames,
                     full_scan=full_scan,
+                    max_minutes=max_minutes,
                     progress_cb=progress_cb,
                     extra_headers=stream_headers,
                     proxy_url=stream_proxy,
@@ -1064,6 +1176,7 @@ class EntertainmentFaceRecognizer:
                 sample_interval_sec=sample_interval_sec,
                 num_frames=num_frames,
                 full_scan=full_scan,
+                max_minutes=max_minutes,
                 progress_cb=progress_cb,
                 cancel_check=cancel_check,
                 include_unknown=include_unknown,
@@ -1076,7 +1189,7 @@ def urlparse_path_endswith(url_low: str, exts: tuple[str, ...]) -> bool:
 
 def _is_video_source(target: str) -> bool:
     low = target.lower().strip()
-    if any(tok in low for tok in (".m3u8", ".mpd", "/hls/", "/hls2/", "/e/", "/embed/", "/v/", "/stream/", "/live/")):
+    if any(tok in low for tok in (".m3u8", ".mpd", "drive.google.com", "drive.usercontent.google.com", "/hls/", "/hls2/", "/e/", "/embed/", "/v/", "/stream/", "/live/")):
         return True
     if low.startswith(("http://", "https://")):
         parsed = urllib.parse.urlparse(low)
@@ -1107,6 +1220,7 @@ def main() -> None:
     parser.add_argument("--url", type=str, default=None, help="Online video URL (YouTube, Vimeo, HLS .m3u8, direct MP4).")
     parser.add_argument("--frames", type=int, default=60, help="Segments/frames to sample if --full-scan is not set (default: 60).")
     parser.add_argument("--full-scan", action="store_true", help="Scan FULL video from first second (0s) to last second (end).")
+    parser.add_argument("--max-minutes", type=float, default=0.0, help="Process only the first N minutes of the video (0 = full length).")
     parser.add_argument("--interval", type=float, default=2.0, help="Seconds between frames in local --full-scan mode (default: 2.0).")
     parser.add_argument("--require-index", action="store_true", help="Fail immediately if face_index.npz is missing or empty.")
     parser.add_argument("--save-dir", type=Path, default=None, help="Optional output folder to save extracted HD straight human faces + results.json.")
@@ -1115,6 +1229,18 @@ def main() -> None:
     rec = EntertainmentFaceRecognizer(data_dir=args.data_dir, threshold=args.threshold)
     if args.require_index and len(rec.tmdb_ids) == 0:
         raise RuntimeError(f"face_index.npz is missing or empty in {args.data_dir.resolve()} — cannot match against database!")
+
+    last_bar_pct = [-1]
+
+    def _cli_progress(cur: int, tot: int) -> None:
+        if tot <= 0:
+            return
+        pct = min(100, int(round(cur * 100 / tot)))
+        if pct >= last_bar_pct[0] + 5 or pct == 100:
+            last_bar_pct[0] = pct
+            filled = int(pct / 5)
+            bar = "#" * filled + "-" * (20 - filled)
+            print(f"[{bar}] {pct:3d}% ({cur}/{tot})", flush=True)
 
     image_target = args.image
     video_target = args.video
@@ -1173,6 +1299,8 @@ def main() -> None:
                 sample_interval_sec=args.interval,
                 num_frames=args.frames,
                 full_scan=args.full_scan,
+                max_minutes=max(0.0, args.max_minutes),
+                progress_cb=_cli_progress,
                 include_unknown=True,
             )
         else:
@@ -1182,6 +1310,8 @@ def main() -> None:
                 sample_interval_sec=args.interval,
                 num_frames=None if args.full_scan else args.frames,
                 full_scan=args.full_scan,
+                max_minutes=max(0.0, args.max_minutes),
+                progress_cb=_cli_progress,
                 include_unknown=True,
             )
         if not people:

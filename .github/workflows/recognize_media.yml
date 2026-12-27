@@ -4,17 +4,23 @@ on:
   workflow_dispatch:
     inputs:
       media_url:
-        description: "Any streaming link (.m3u8), embed URL, MP4 URL, YouTube URL, or web image URL"
+        description: "Any streaming link (.m3u8), public Google Drive video link, embed URL, MP4, YouTube, or web image URL"
         required: true
         type: string
       scan_mode:
-        description: "Scan mode: fast (default, evenly spaced HD checkpoints 0s->end) or full (entire video)"
+        description: "Scan mode: minutes (DEFAULT — process first N minutes), fast (80 checkpoints 0s->end), or full (entire video)"
         required: false
-        default: "fast"
+        default: "minutes"
         type: choice
         options:
+          - minutes
           - fast
           - full
+      max_minutes:
+        description: "Minutes mode (default): how many minutes of the video to process for HD images (e.g. 1, 5, 20)"
+        required: false
+        default: "20"
+        type: string
       frames:
         description: "Fast mode only: number of HD checkpoints/segments across 0s->end (default: 80)"
         required: false
@@ -85,12 +91,12 @@ jobs:
             curl -fL "${META_URL}" -o data/face_index_meta.json || true
           fi
 
-      - name: Extract Highest-HD Straight Front-Face Humans (0s -> End) & Match with .npz
+      - name: Extract Highest-HD Straight Front-Face Humans & Match with .npz
         env:
           YOUTUBE_COOKIES: ${{ secrets.YOUTUBE_COOKIES }}
         run: |
-          ARGS="--source \"${{ inputs.media_url }}\" --require-index --threshold \"${{ inputs.threshold || '0.40' }}\" --save-dir results"
-          if [ "${{ inputs.scan_mode || 'fast' }}" = "full" ]; then
+          MODE="${{ inputs.scan_mode || 'minutes' }}"
+          if [ "${MODE}" = "full" ]; then
             echo "Running FULL VIDEO mode (0s -> end, every 3.0s / all HLS segments)..."
             python recognizer.py \
               --source "${{ inputs.media_url }}" \
@@ -99,11 +105,22 @@ jobs:
               --require-index \
               --threshold "${{ inputs.threshold || '0.40' }}" \
               --save-dir results
-          else
+          elif [ "${MODE}" = "fast" ]; then
             echo "Running FAST mode (${{ inputs.frames || '80' }} HD checkpoints across 0s -> end)..."
             python recognizer.py \
               --source "${{ inputs.media_url }}" \
               --frames "${{ inputs.frames || '80' }}" \
+              --require-index \
+              --threshold "${{ inputs.threshold || '0.40' }}" \
+              --save-dir results
+          else
+            MINS="${{ inputs.max_minutes || '20' }}"
+            echo "Running MINUTES mode (first ${MINS} minute(s) from 0s -> ${MINS}m, every 3.0s)..."
+            python recognizer.py \
+              --source "${{ inputs.media_url }}" \
+              --full-scan \
+              --max-minutes "${MINS}" \
+              --interval 3.0 \
               --require-index \
               --threshold "${{ inputs.threshold || '0.40' }}" \
               --save-dir results

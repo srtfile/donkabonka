@@ -49,6 +49,18 @@
       border-radius: 8px; font-size: 13px; color: #c9d1d9; display: none;
     }
     .status-bar a { color: var(--accent); }
+    .prog-wrap {
+      margin-top: 10px; height: 18px; background: #21262d; border-radius: 9px;
+      overflow: hidden; border: 1px solid #30363d; display: none; position: relative;
+    }
+    .prog-fill {
+      height: 100%; width: 0%; background: linear-gradient(90deg, #1f6feb, #3fb950);
+      transition: width 0.4s ease;
+    }
+    .prog-text {
+      position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+      font-size: 11px; font-weight: 700; color: #ffffff; text-shadow: 0 1px 2px #000;
+    }
     h2 { font-size: 16px; color: #c9d1d9; margin: 20px 0 12px; }
     .grid {
       display: grid; grid-template-columns: repeat(auto-fill, minmax(460px, 1fr)); gap: 14px;
@@ -108,21 +120,27 @@
       </div>
 
       <div class="row">
-        <input id="mediaUrl" type="text" class="grow" placeholder="Paste any streaming link (.m3u8, embed URL, MP4, YouTube, or web image URL)...">
+        <input id="mediaUrl" type="text" class="grow" placeholder="Paste Google Drive link, .m3u8, embed URL, MP4, YouTube, or web image URL...">
         <select id="scanMode">
-          <option value="fast" selected>Fast Mode (Default)</option>
+          <option value="minutes" selected>Minutes Mode (Default)</option>
+          <option value="fast">Fast Mode (Checkpoints)</option>
           <option value="full">Full Video Mode (0s → End)</option>
         </select>
-        <input id="framesCount" type="text" class="sm" value="80" placeholder="Frames (80)">
+        <input id="maxMinutes" type="text" class="sm" value="20" placeholder="Minutes (20)" title="Minutes of video to process (e.g. 1, 5, 20)">
+        <input id="framesCount" type="text" class="sm" value="80" placeholder="Frames (80)" title="Fast mode checkpoints">
         <button id="runBtn" class="primary">Analyze &amp; Match</button>
         <button id="loadBtn">Load Latest Results</button>
       </div>
 
       <div class="row">
-        <input id="npzUrl" type="text" class="grow" placeholder="Optional: direct URL to face_index.npz (if >100MB)">
-        <input id="peopleUrl" type="text" class="grow" placeholder="Optional: direct URL to people.json (if >100MB)">
+        <input id="npzUrl" type="text" class="grow" placeholder="Optional: custom URL for face_index.npz (auto-uses Release v1.0-database if blank)">
+        <input id="peopleUrl" type="text" class="grow" placeholder="Optional: custom URL for people.json (auto-uses Release v1.0-database if blank)">
       </div>
 
+      <div id="progWrap" class="prog-wrap">
+        <div id="progFill" class="prog-fill"></div>
+        <div id="progText" class="prog-text">0%</div>
+      </div>
       <div id="statusBar" class="status-bar"></div>
     </div>
 
@@ -166,6 +184,13 @@
       $("statusBar").style.display = "block";
       $("statusBar").innerHTML = htmlMsg;
       if (badge) $("statusBadge").textContent = badge;
+    }
+
+    function setProgress(pct, label) {
+      $("progWrap").style.display = "block";
+      const p = Math.max(0, Math.min(100, Math.round(pct)));
+      $("progFill").style.width = `${p}%`;
+      $("progText").textContent = label || `${p}%`;
     }
 
     function esc(s) {
@@ -286,33 +311,36 @@
       const token = $("ghToken").value.trim();
       const repo = $("ghRepo").value.trim();
       const mediaUrl = $("mediaUrl").value.trim();
-      const scanMode = $("scanMode").value || "fast";
+      const scanMode = $("scanMode").value || "minutes";
+      const maxMinutes = $("maxMinutes").value.trim() || "20";
       const frames = $("framesCount").value.trim() || "80";
       const threshold = $("threshold").value.trim() || "0.40";
       const npzUrl = $("npzUrl").value.trim();
       const peopleUrl = $("peopleUrl").value.trim();
 
       if (!token) return setStatus("Please paste your GitHub Token first.", "Token Needed");
-      if (!mediaUrl) return setStatus("Please paste a streaming link (.m3u8, embed URL, MP4, YouTube, or image URL).", "URL Needed");
+      if (!mediaUrl) return setStatus("Please paste a Google Drive link, .m3u8, embed URL, MP4, YouTube, or image URL.", "URL Needed");
 
       $("runBtn").disabled = true;
       const startTime = Date.now();
       try {
+        setProgress(5, "5% — Dispatching workflow...");
         setStatus(`Triggering GitHub Actions (${scanMode.toUpperCase()} mode)...`, "Starting...");
         await ghFetch(`https://api.github.com/repos/${repo}/actions/workflows/recognize_media.yml/dispatches`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             ref: "main",
-            inputs: { media_url: mediaUrl, scan_mode: scanMode, frames, threshold, npz_url: npzUrl, people_url: peopleUrl },
+            inputs: { media_url: mediaUrl, scan_mode: scanMode, max_minutes: maxMinutes, frames, threshold, npz_url: npzUrl, people_url: peopleUrl },
           }),
         });
 
+        setProgress(12, "12% — Queued on GitHub runner...");
         setStatus("Workflow dispatched! Waiting for GitHub runner to pick up job...", "Queued");
         let runId = null;
         let runHtmlUrl = "";
 
-        for (let attempt = 0; attempt < 180; attempt++) {
+        for (let attempt = 0; attempt < 240; attempt++) {
           await new Promise(r => setTimeout(r, 5000));
           const runs = await ghFetch(`https://api.github.com/repos/${repo}/actions/workflows/recognize_media.yml/runs?per_page=5`);
           const list = runs.workflow_runs || [];
@@ -321,15 +349,32 @@
           runId = run.id;
           runHtmlUrl = run.html_url;
           const secs = Math.round((Date.now() - startTime) / 1000);
+
+          let pct = 15;
+          let stepTxt = run.status;
+          try {
+            const jobsData = await ghFetch(`https://api.github.com/repos/${repo}/actions/runs/${runId}/jobs`);
+            const job = (jobsData.jobs || [])[0];
+            if (job && Array.isArray(job.steps) && job.steps.length > 0) {
+              const doneSteps = job.steps.filter(st => st.status === "completed").length;
+              const curStep = job.steps.find(st => st.status === "in_progress");
+              pct = Math.min(95, Math.max(15, Math.round((doneSteps / job.steps.length) * 100)));
+              if (curStep) stepTxt = curStep.name;
+            }
+          } catch (_) {}
+
+          setProgress(run.status === "completed" ? 100 : pct, `${run.status === "completed" ? 100 : pct}% — ${stepTxt} (${secs}s)`);
           setStatus(
-            `Workflow <b>#${run.id}</b>: <b>${esc(run.status)}</b> (${secs}s elapsed) — ` +
+            `Workflow <b>#${run.id}</b>: <b>${esc(run.status)}</b> — ${esc(stepTxt)} (${secs}s elapsed) — ` +
             `<a href="${esc(runHtmlUrl)}" target="_blank">View Live Logs</a>`,
             run.status
           );
           if (run.status === "completed") {
             if (run.conclusion !== "success") {
+              setProgress(100, `Failed: ${run.conclusion}`);
               throw new Error(`Workflow finished with conclusion: ${run.conclusion}`);
             }
+            setProgress(100, "100% — Completed! Loading results...");
             await loadLatestResults();
             break;
           }
