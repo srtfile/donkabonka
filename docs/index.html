@@ -134,7 +134,17 @@
   <script>
     const $ = id => document.getElementById(id);
 
-    // Restore saved settings from localStorage (never stored in repo code)
+    // Auto-read token from private bookmark hash (#token=ghp_...) -> save to localStorage -> clean URL bar
+    if (location.hash && location.hash.includes("token=")) {
+      const hashParams = new URLSearchParams(location.hash.slice(1));
+      const hashTok = (hashParams.get("token") || "").trim();
+      if (hashTok) {
+        localStorage.setItem("dk_gh_token", hashTok);
+        history.replaceState(null, "", location.pathname + location.search);
+      }
+    }
+
+    // Restore saved settings from localStorage (never stored in public repo code)
     $("ghToken").value = localStorage.getItem("dk_gh_token") || "";
     $("ghRepo").value = localStorage.getItem("dk_gh_repo") || "srtfile/donkabonka";
     $("npzUrl").value = localStorage.getItem("dk_npz_url") || "";
