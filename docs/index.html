@@ -28,7 +28,7 @@
       padding: 5px 12px; border-radius: 999px; font-size: 12px; font-weight: 600;
     }
     .row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; align-items: center; }
-    input {
+    input, select {
       background: #0d1117; border: 1px solid #30363d; border-radius: 7px;
       padding: 9px 12px; color: var(--text); font-size: 13px;
     }
@@ -108,8 +108,13 @@
       </div>
 
       <div class="row">
-        <input id="mediaUrl" type="text" class="grow" placeholder="Paste any streaming link (.m3u8, MP4, YouTube, or web image URL)...">
-        <button id="runBtn" class="primary">Auto-Analyze Full Video (0s → End)</button>
+        <input id="mediaUrl" type="text" class="grow" placeholder="Paste any streaming link (.m3u8, embed URL, MP4, YouTube, or web image URL)...">
+        <select id="scanMode">
+          <option value="fast" selected>Fast Mode (Default)</option>
+          <option value="full">Full Video Mode (0s → End)</option>
+        </select>
+        <input id="framesCount" type="text" class="sm" value="80" placeholder="Frames (80)">
+        <button id="runBtn" class="primary">Analyze &amp; Match</button>
         <button id="loadBtn">Load Latest Results</button>
       </div>
 
@@ -281,23 +286,25 @@
       const token = $("ghToken").value.trim();
       const repo = $("ghRepo").value.trim();
       const mediaUrl = $("mediaUrl").value.trim();
+      const scanMode = $("scanMode").value || "fast";
+      const frames = $("framesCount").value.trim() || "80";
       const threshold = $("threshold").value.trim() || "0.40";
       const npzUrl = $("npzUrl").value.trim();
       const peopleUrl = $("peopleUrl").value.trim();
 
       if (!token) return setStatus("Please paste your GitHub Token first.", "Token Needed");
-      if (!mediaUrl) return setStatus("Please paste a streaming link (.m3u8, MP4, YouTube, or image URL).", "URL Needed");
+      if (!mediaUrl) return setStatus("Please paste a streaming link (.m3u8, embed URL, MP4, YouTube, or image URL).", "URL Needed");
 
       $("runBtn").disabled = true;
       const startTime = Date.now();
       try {
-        setStatus("Triggering GitHub Actions full-video HD human scan...", "Starting...");
+        setStatus(`Triggering GitHub Actions (${scanMode.toUpperCase()} mode)...`, "Starting...");
         await ghFetch(`https://api.github.com/repos/${repo}/actions/workflows/recognize_media.yml/dispatches`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             ref: "main",
-            inputs: { media_url: mediaUrl, threshold, npz_url: npzUrl, people_url: peopleUrl },
+            inputs: { media_url: mediaUrl, scan_mode: scanMode, frames, threshold, npz_url: npzUrl, people_url: peopleUrl },
           }),
         });
 

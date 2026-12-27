@@ -4,8 +4,21 @@ on:
   workflow_dispatch:
     inputs:
       media_url:
-        description: "Any streaming link (.m3u8), MP4 URL, YouTube URL, or web image URL"
+        description: "Any streaming link (.m3u8), embed URL, MP4 URL, YouTube URL, or web image URL"
         required: true
+        type: string
+      scan_mode:
+        description: "Scan mode: fast (default, evenly spaced HD checkpoints 0s->end) or full (entire video)"
+        required: false
+        default: "fast"
+        type: choice
+        options:
+          - fast
+          - full
+      frames:
+        description: "Fast mode only: number of HD checkpoints/segments across 0s->end (default: 80)"
+        required: false
+        default: "80"
         type: string
       threshold:
         description: "Min 512-D ArcFace cosine similarity (default: 0.40)"
@@ -76,13 +89,25 @@ jobs:
         env:
           YOUTUBE_COOKIES: ${{ secrets.YOUTUBE_COOKIES }}
         run: |
-          python recognizer.py \
-            --source "${{ inputs.media_url }}" \
-            --full-scan \
-            --interval 3.0 \
-            --require-index \
-            --threshold "${{ inputs.threshold || '0.40' }}" \
-            --save-dir results
+          ARGS="--source \"${{ inputs.media_url }}\" --require-index --threshold \"${{ inputs.threshold || '0.40' }}\" --save-dir results"
+          if [ "${{ inputs.scan_mode || 'fast' }}" = "full" ]; then
+            echo "Running FULL VIDEO mode (0s -> end, every 3.0s / all HLS segments)..."
+            python recognizer.py \
+              --source "${{ inputs.media_url }}" \
+              --full-scan \
+              --interval 3.0 \
+              --require-index \
+              --threshold "${{ inputs.threshold || '0.40' }}" \
+              --save-dir results
+          else
+            echo "Running FAST mode (${{ inputs.frames || '80' }} HD checkpoints across 0s -> end)..."
+            python recognizer.py \
+              --source "${{ inputs.media_url }}" \
+              --frames "${{ inputs.frames || '80' }}" \
+              --require-index \
+              --threshold "${{ inputs.threshold || '0.40' }}" \
+              --save-dir results
+          fi
 
       - name: Publish latest results for HTML webpage auto-load
         run: |
