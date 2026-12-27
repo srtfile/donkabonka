@@ -1,0 +1,75 @@
+name: Full-Video HD Human Face Recognition (Headless — No GUI)
+
+on:
+  workflow_dispatch:
+    inputs:
+      media_url:
+        description: "Any streaming link (.m3u8), MP4 URL, YouTube URL, or web image URL"
+        required: true
+        type: string
+      threshold:
+        description: "Min 512-D ArcFace cosine similarity (default: 0.40)"
+        required: false
+        default: "0.40"
+        type: string
+      npz_url:
+        description: "Optional direct download URL for face_index.npz (if >100MB and hosted externally / Release)"
+        required: false
+        default: ""
+        type: string
+      people_url:
+        description: "Optional direct download URL for people.json (if >100MB and hosted externally / Release)"
+        required: false
+        default: ""
+        type: string
+
+jobs:
+  recognize:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Restore cached ONNX models (det_10g.onnx + w600k_r50.onnx)
+        uses: actions/cache@v4
+        with:
+          path: data/models
+          key: ent-onnx-models-v1
+
+      - name: Install headless dependencies (no GUI)
+        run: |
+          python -m pip install --upgrade pip
+          pip install requests numpy opencv-python-headless onnxruntime yt-dlp
+
+      - name: Download .npz / people.json if provided via URL
+        run: |
+          mkdir -p data
+          if [ -n "${{ inputs.npz_url }}" ] && [ ! -f data/face_index.npz ]; then
+            curl -L "${{ inputs.npz_url }}" -o data/face_index.npz
+          fi
+          if [ -n "${{ inputs.people_url }}" ] && [ ! -f data/people.json ]; then
+            curl -L "${{ inputs.people_url }}" -o data/people.json
+          fi
+
+      - name: Extract Highest-HD Straight Front-Face Humans (0s -> End) & Match with .npz
+        run: |
+          python recognizer.py \
+            --source "${{ inputs.media_url }}" \
+            --full-scan \
+            --threshold "${{ inputs.threshold || '0.40' }}" \
+            --save-dir results
+
+      - name: Upload Extracted HD Human Faces & Match Report Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: recognition-results
+          path: results/
+          retention-days: 14
