@@ -669,17 +669,14 @@ class EntertainmentFaceRecognizer:
         if not cap.isOpened():
             raise ValueError(f"Could not open video: {video_path}")
 
-        analyzer = self._ensure_analyzer()
         fps = cap.get(cv2.CAP_PROP_FPS) or 25.0
         total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
-        observations: list[tuple[int, float, np.ndarray, float, bytes | None]] = []
-        sampled_count = 0
+        frames: list[tuple[float, np.ndarray]] = []
         self.last_preview_frame_jpg = None
         best_preview_clarity = -1.0
 
         try:
             if not full_scan and num_frames is not None and num_frames > 0 and total_frames > 0:
-                # Cover 0% to 100% (first second to last second)
                 if num_frames == 1:
                     positions = [0]
                 else:
@@ -708,17 +705,10 @@ class EntertainmentFaceRecognizer:
                     if best_frame is None or best_score <= 0.0:
                         continue
                     best_preview_clarity = self._update_best_preview(best_frame, best_score, best_preview_clarity)
-                    sampled_count += 1
-                    ts = pos / fps
-                    for face in analyzer.get(
-                        best_frame, min_face_size=44, min_sharpness=38.0, min_frontal=0.60, use_flip_tta=True
-                    ):
-                        crop = self._crop_face_jpg(best_frame, face.bbox)
-                        observations.append((idx, ts, face.normed_embedding, face.quality, crop))
+                    frames.append((pos / fps, best_frame))
                     if progress_cb:
-                        progress_cb(idx, len(positions))
+                        progress_cb(idx, len(positions) * 2)
             else:
-                # Full video scan from first second (frame 0) to last second
                 step = max(1, int(round(fps * sample_interval_sec)))
                 log.info(
                     "Full video scan from 0s to end (every %.1fs, %d total frames)...",
@@ -726,37 +716,33 @@ class EntertainmentFaceRecognizer:
                     total_frames,
                 )
                 frame_idx = 0
-                sampled_idx = 0
                 while True:
                     if cancel_check and cancel_check():
                         break
-                    ret, frame = cap.read()
-                    if not ret:
-                        break
                     if frame_idx % step == 0 or (total_frames > 0 and frame_idx == total_frames - 1):
+                        ret, frame = cap.read()
+                        if not ret:
+                            break
                         sc = self._frame_clarity_score(frame)
                         if sc > 0.0:
                             best_preview_clarity = self._update_best_preview(frame, sc, best_preview_clarity)
-                            sampled_idx += 1
-                            sampled_count += 1
-                            ts = frame_idx / fps
-                            for face in analyzer.get(
-                                frame, min_face_size=44, min_sharpness=38.0, min_frontal=0.60, use_flip_tta=True
-                            ):
-                                crop = self._crop_face_jpg(frame, face.bbox)
-                                observations.append((sampled_idx, ts, face.normed_embedding, face.quality, crop))
+                            frames.append((frame_idx / fps, frame))
                         if progress_cb and total_frames > 0:
-                            progress_cb(min(frame_idx, total_frames), total_frames)
+                            progress_cb(min(frame_idx, total_frames), total_frames * 2)
+                    else:
+                        if not cap.grab():
+                            break
                     frame_idx += 1
         finally:
             cap.release()
-            if progress_cb and total_frames > 0:
-                progress_cb(total_frames, total_frames)
 
-        return self._cluster_and_match_video_faces(
-            observations,
-            total_frames_sampled=sampled_count,
+        log.info("Extracted %d clean HD frames from video (0s -> end).", len(frames))
+        return self._analyze_frames_batched(
+            frames,
+            progress_cb=progress_cb,
+            cancel_check=cancel_check,
             include_unknown=include_unknown,
+            progress_offset_half=True,
         )
 
     def _sample_hls_frames(
@@ -1108,10 +1094,13 @@ def main() -> None:
     parser.add_argument("--frames", type=int, default=60, help="Segments/frames to sample if --full-scan is not set (default: 60).")
     parser.add_argument("--full-scan", action="store_true", help="Scan FULL video from first second (0s) to last second (end).")
     parser.add_argument("--interval", type=float, default=2.0, help="Seconds between frames in local --full-scan mode (default: 2.0).")
+    parser.add_argument("--require-index", action="store_true", help="Fail immediately if face_index.npz is missing or empty.")
     parser.add_argument("--save-dir", type=Path, default=None, help="Optional output folder to save extracted HD straight human faces + results.json.")
     args = parser.parse_args()
 
     rec = EntertainmentFaceRecognizer(data_dir=args.data_dir, threshold=args.threshold)
+    if args.require_index and len(rec.tmdb_ids) == 0:
+        raise RuntimeError(f"face_index.npz is missing or empty in {args.data_dir.resolve()} — cannot match against database!")
 
     image_target = args.image
     video_target = args.video

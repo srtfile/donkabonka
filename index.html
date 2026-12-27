@@ -342,6 +342,11 @@
         c.style.display = (!v || (c.dataset.search || "").includes(v)) ? "" : "none";
       });
     });
+
+    // Auto-load latest published match results when opening the webpage
+    if ($("ghRepo").value.trim()) {
+      loadLatestResults();
+    }
   </script>
 </body>
 </html>

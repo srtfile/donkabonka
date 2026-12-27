@@ -77,6 +77,8 @@ jobs:
           python recognizer.py \
             --source "${{ inputs.media_url }}" \
             --full-scan \
+            --interval 3.0 \
+            --require-index \
             --threshold "${{ inputs.threshold || '0.40' }}" \
             --save-dir results
 
