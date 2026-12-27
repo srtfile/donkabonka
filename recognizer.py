@@ -41,6 +41,7 @@ import numpy as np
 import requests
 from requests.adapters import HTTPAdapter
 
+from embed_resolver import resolve_embed_stream
 from face_engine import EMBEDDING_DIM, FaceEngine
 from html_report import generate_html_report
 
@@ -764,10 +765,13 @@ class EntertainmentFaceRecognizer:
         num_frames: int = 60,
         full_scan: bool = False,
         progress_cb: Callable[[int, int], None] | None = None,
+        extra_headers: dict[str, str] | None = None,
     ) -> list[tuple[float, np.ndarray]]:
-        """Download & decode HD (up to 1080p) HLS (.m3u8) segments in parallel with TCP keep-alive."""
+        """Download & decode HD (up to 1080p/4K) HLS (.m3u8) segments in parallel with TCP keep-alive."""
         session = requests.Session()
         session.headers.update({"User-Agent": UA})
+        if extra_headers:
+            session.headers.update(extra_headers)
         adapter = HTTPAdapter(pool_connections=32, pool_maxsize=32)
         session.mount("https://", adapter)
         session.mount("http://", adapter)
@@ -959,17 +963,43 @@ class EntertainmentFaceRecognizer:
         cancel_check: Callable[[], bool] | None = None,
         include_unknown: bool = True,
     ) -> list[VideoPersonAppearance]:
-        """Analyzes an online video in HD from first second to last second (HLS .m3u8, YouTube/Vimeo, or MP4)."""
-        if ".m3u8" in url.lower():
+        """
+        Analyzes an online video in highest HD from first second to last second.
+        Supports:
+          - Hoster Embed URLs (auto-resolves fresh same-IP .m3u8 / .mp4 + Referer headers!)
+          - Direct HLS (.m3u8) streams
+          - YouTube / Vimeo / social URLs via yt-dlp
+          - Direct MP4 URLs
+        """
+        stream_url = url
+        stream_headers: dict[str, str] = {"User-Agent": UA}
+
+        # If this looks like a hoster embed page (not already a direct .m3u8/.mp4 or YouTube/Vimeo),
+        # resolve the fresh same-IP stream URL + required Referer headers first!
+        low = url.lower()
+        is_direct_media = (".m3u8" in low) or urlparse_path_endswith(low, (".mp4", ".mkv", ".webm", ".mov", ".avi"))
+        is_yt_like = any(h in low for h in ("youtube.com", "youtu.be", "vimeo.com", "tiktok.com", "twitch.tv"))
+        if not is_direct_media and not is_yt_like:
+            log.info("Resolving embed URL to fresh same-IP stream: %s", url)
+            resolved = resolve_embed_stream(url)
+            if resolved:
+                stream_url = resolved["stream_url"]
+                stream_headers.update(resolved.get("headers") or {})
+
+        if ".m3u8" in stream_url.lower():
             log.info(
                 "Scanning HD HLS (.m3u8) stream (%s): %s",
                 "FULL VIDEO 0s->end" if full_scan else f"{num_frames} segments 0s->end",
-                url,
+                stream_url,
             )
             frames: list[tuple[float, np.ndarray]] = []
             try:
                 frames = self._sample_hls_frames(
-                    url, num_frames=num_frames, full_scan=full_scan, progress_cb=progress_cb
+                    stream_url,
+                    num_frames=num_frames,
+                    full_scan=full_scan,
+                    progress_cb=progress_cb,
+                    extra_headers=stream_headers,
                 )
             except Exception as exc:
                 log.warning("Direct HLS sampling failed (%s); falling back to yt-dlp...", exc)
@@ -992,15 +1022,19 @@ class EntertainmentFaceRecognizer:
                 "--no-playlist",
                 "-o",
                 out_template,
-                url,
             ]
-            log.info("Downloading online video via yt-dlp: %s", url)
+            if stream_headers.get("Referer"):
+                cmd += ["--referer", stream_headers["Referer"]]
+            if stream_headers.get("User-Agent"):
+                cmd += ["--user-agent", stream_headers["User-Agent"]]
+            cmd.append(stream_url)
+            log.info("Downloading online video via yt-dlp: %s", stream_url)
             proc = subprocess.run(cmd, capture_output=True, text=True)
             files = list(Path(tmp_dir).glob("video.*")) if proc.returncode == 0 else []
 
             if not files:
                 try:
-                    resp = requests.get(url, headers={"User-Agent": UA}, stream=True, timeout=60)
+                    resp = requests.get(stream_url, headers=stream_headers, stream=True, timeout=60)
                     ctype = (resp.headers.get("Content-Type") or "").lower()
                     if resp.status_code == 200 and ("video" in ctype or "octet-stream" in ctype):
                         direct_path = Path(tmp_dir) / "video.mp4"
@@ -1027,16 +1061,28 @@ class EntertainmentFaceRecognizer:
             )
 
 
+def urlparse_path_endswith(url_low: str, exts: tuple[str, ...]) -> bool:
+    return urllib.parse.urlparse(url_low).path.endswith(exts)
+
+
 def _is_video_source(target: str) -> bool:
     low = target.lower().strip()
-    if ".m3u8" in low:
+    if any(tok in low for tok in (".m3u8", ".mpd", "/hls/", "/hls2/", "/e/", "/embed/", "/v/", "/stream/", "/live/")):
         return True
     if low.startswith(("http://", "https://")):
         parsed = urllib.parse.urlparse(low)
-        video_hosts = ("youtube.com", "youtu.be", "vimeo.com", "tiktok.com", "dailymotion.com", "twitch.tv")
+        if parsed.path.endswith((".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif", ".tiff", ".avif")):
+            return False
+        video_hosts = (
+            "youtube.com", "youtu.be", "vimeo.com", "tiktok.com", "dailymotion.com",
+            "twitch.tv", "voe.sx", "dood", "streamtape", "filemoon", "mixdrop", "vidhide", "luluvdo",
+        )
         if any(h in parsed.netloc for h in video_hosts):
             return True
-        return parsed.path.endswith((".mp4", ".mkv", ".webm", ".mov", ".avi", ".flv", ".wmv", ".m4v", ".ts", ".m3u8"))
+        if parsed.path.endswith((".mp4", ".mkv", ".webm", ".mov", ".avi", ".flv", ".wmv", ".m4v", ".ts", ".m3u8")):
+            return True
+        # Non-image web pages with embed-like URLs default to video/embed resolution
+        return not bool(re.search(r"\.[a-z0-9]{2,5}$", parsed.path))
     return low.endswith((".mp4", ".mkv", ".webm", ".mov", ".avi", ".flv", ".wmv", ".m4v", ".ts", ".m3u8"))
 
 
