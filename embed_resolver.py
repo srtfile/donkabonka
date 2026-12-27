@@ -31,6 +31,26 @@ UA = (
     "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 )
 
+# Fallback residential proxies (ONLY used if direct GitHub/local IP is blocked)
+PROXY_USER = "ygxmhkcc"
+PROXY_PASS = "n3batopqanpg"
+PROXY_HOSTS = [
+    "45.38.107.97:6014",
+    "38.154.185.97:6370",
+    "198.46.161.42:5092",
+    "64.137.10.153:5803",
+    "104.164.49.38:7693",
+    "23.26.71.145:5628",
+    "104.239.107.47:5699",
+    "23.229.19.94:8689",
+    "2.57.20.2:6983",
+    "198.154.89.151:6242",
+]
+
+
+def _get_proxy_urls() -> list[str]:
+    return [f"http://{PROXY_USER}:{PROXY_PASS}@{h}" for h in PROXY_HOSTS]
+
 
 def _unpack_packer(html_text: str) -> str:
     """Unpacks Dean Edwards `eval(function(p,a,c,k,e,d){...})` packed JavaScript blocks."""
@@ -82,7 +102,7 @@ def _decode_b64_candidates(text: str) -> str:
     return "\n".join(decoded_parts)
 
 
-def _build_session() -> requests.Session:
+def _build_session(proxy_url: str | None = None) -> requests.Session:
     try:
         import cloudscraper  # type: ignore
 
@@ -94,6 +114,8 @@ def _build_session() -> requests.Session:
         "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
         "Accept-Language": "en-US,en;q=0.9",
     })
+    if proxy_url:
+        sess.proxies.update({"http": proxy_url, "https": proxy_url})
     return sess
 
 
@@ -205,26 +227,17 @@ def _extract_streamtape(html_text: str, page_url: str, headers: dict[str, str], 
     return None
 
 
-def resolve_embed_stream(embed_url: str) -> dict[str, Any] | None:
-    """
-    Resolves an embed URL into a verified direct HLS (.m3u8) or MP4 stream URL + required headers
-    from the current machine's IP (so IP-locked tokens remain valid).
-    Returns dict {stream_url, type, headers, provider} or None if not an embed / not found.
-    """
-    comp = _try_companion_server(embed_url)
-    if comp is not None:
-        return comp
-
-    sess = _build_session()
+def _resolve_once(embed_url: str, proxy_url: str | None = None) -> dict[str, Any] | None:
+    sess = _build_session(proxy_url=proxy_url)
     try:
         r = sess.get(embed_url, timeout=(10, 20), allow_redirects=True)
         r.raise_for_status()
     except Exception as exc:
-        log.warning("Embed page fetch failed for %s (%s)", embed_url, exc)
+        route = "direct IP" if not proxy_url else proxy_url.split("@")[-1]
+        log.warning("Embed page fetch failed via %s for %s (%s)", route, embed_url, exc)
         return None
 
     html_text = r.text
-    # Follow simple JS window.location.href redirects common on voe.sx / mirror embed domains
     redir = re.search(r"""window\.location\.href\s*=\s*['"](https?://[^'"]+)['"]""", html_text)
     if redir and redir.group(1) != r.url:
         try:
@@ -243,9 +256,9 @@ def resolve_embed_stream(embed_url: str) -> dict[str, Any] | None:
         "Origin": origin,
     }
 
-    # 1) Try Streamtape / mirror domains (streamtape.com, advtpe.com, etc.)
     st_res = _extract_streamtape(html_text, r.url, headers, sess)
     if st_res is not None:
+        st_res["proxy_url"] = proxy_url
         return st_res
 
     combined = (
@@ -261,7 +274,6 @@ def resolve_embed_stream(embed_url: str) -> dict[str, Any] | None:
         combined,
         re.IGNORECASE,
     )
-    # Also catch unquoted JSON/JS HLS URLs
     found += re.findall(
         r"""(https?://[^\s"'<>\\]+?\.(?:m3u8|mp4)(?:\?[^\s"'<>\\]*)?)""",
         combined,
@@ -275,12 +287,39 @@ def resolve_embed_stream(embed_url: str) -> dict[str, Any] | None:
     for link in links:
         kind = verify_stream(link, headers, session=sess)
         if kind:
-            log.info("Resolved embed URL -> %s stream (%s) with Referer=%s", kind.upper(), link[:90], headers["Referer"])
+            route = "direct IP" if not proxy_url else proxy_url.split("@")[-1]
+            log.info("Resolved embed URL via %s -> %s stream (%s)", route, kind.upper(), link[:90])
             return {
                 "stream_url": link,
                 "type": kind,
                 "headers": headers,
                 "provider": page.netloc,
+                "proxy_url": proxy_url,
             }
+
+    return None
+
+
+def resolve_embed_stream(embed_url: str) -> dict[str, Any] | None:
+    """
+    Resolves an embed URL into a verified direct HLS (.m3u8) or MP4 stream URL + required headers.
+    Tries direct GitHub/local IP FIRST; if blocked or failed, automatically falls back through
+    the residential proxy list and returns `proxy_url` so the stream downloads via that same IP.
+    """
+    comp = _try_companion_server(embed_url)
+    if comp is not None:
+        return comp
+
+    # 1) Try direct IP first (GitHub runner / local PC)
+    direct = _resolve_once(embed_url, proxy_url=None)
+    if direct is not None:
+        return direct
+
+    # 2) Direct IP blocked/failed -> rotate through residential proxies
+    log.info("Direct IP blocked or failed for %s; trying residential proxy fallback...", embed_url)
+    for proxy_url in _get_proxy_urls():
+        res = _resolve_once(embed_url, proxy_url=proxy_url)
+        if res is not None:
+            return res
 
     return None

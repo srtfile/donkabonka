@@ -766,12 +766,15 @@ class EntertainmentFaceRecognizer:
         full_scan: bool = False,
         progress_cb: Callable[[int, int], None] | None = None,
         extra_headers: dict[str, str] | None = None,
+        proxy_url: str | None = None,
     ) -> list[tuple[float, np.ndarray]]:
         """Download & decode HD (up to 1080p/4K) HLS (.m3u8) segments in parallel with TCP keep-alive."""
         session = requests.Session()
         session.headers.update({"User-Agent": UA})
         if extra_headers:
             session.headers.update(extra_headers)
+        if proxy_url:
+            session.proxies.update({"http": proxy_url, "https": proxy_url})
         adapter = HTTPAdapter(pool_connections=32, pool_maxsize=32)
         session.mount("https://", adapter)
         session.mount("http://", adapter)
@@ -973,18 +976,20 @@ class EntertainmentFaceRecognizer:
         """
         stream_url = url
         stream_headers: dict[str, str] = {"User-Agent": UA}
+        stream_proxy: str | None = None
 
         # If this looks like a hoster embed page (not already a direct .m3u8/.mp4 or YouTube/Vimeo),
-        # resolve the fresh same-IP stream URL + required Referer headers first!
+        # resolve the fresh same-IP stream URL + required Referer headers (direct IP first, then residential proxy)!
         low = url.lower()
         is_direct_media = (".m3u8" in low) or urlparse_path_endswith(low, (".mp4", ".mkv", ".webm", ".mov", ".avi"))
         is_yt_like = any(h in low for h in ("youtube.com", "youtu.be", "vimeo.com", "tiktok.com", "twitch.tv"))
         if not is_direct_media and not is_yt_like:
-            log.info("Resolving embed URL to fresh same-IP stream: %s", url)
+            log.info("Resolving embed URL (direct IP first, residential proxy fallback): %s", url)
             resolved = resolve_embed_stream(url)
             if resolved:
                 stream_url = resolved["stream_url"]
                 stream_headers.update(resolved.get("headers") or {})
+                stream_proxy = resolved.get("proxy_url")
 
         if ".m3u8" in stream_url.lower():
             log.info(
@@ -1000,6 +1005,7 @@ class EntertainmentFaceRecognizer:
                     full_scan=full_scan,
                     progress_cb=progress_cb,
                     extra_headers=stream_headers,
+                    proxy_url=stream_proxy,
                 )
             except Exception as exc:
                 log.warning("Direct HLS sampling failed (%s); falling back to yt-dlp...", exc)
@@ -1027,6 +1033,8 @@ class EntertainmentFaceRecognizer:
                 cmd += ["--referer", stream_headers["Referer"]]
             if stream_headers.get("User-Agent"):
                 cmd += ["--user-agent", stream_headers["User-Agent"]]
+            if stream_proxy:
+                cmd += ["--proxy", stream_proxy]
             cmd.append(stream_url)
             log.info("Downloading online video via yt-dlp: %s", stream_url)
             proc = subprocess.run(cmd, capture_output=True, text=True)
@@ -1034,7 +1042,8 @@ class EntertainmentFaceRecognizer:
 
             if not files:
                 try:
-                    resp = requests.get(stream_url, headers=stream_headers, stream=True, timeout=60)
+                    proxies = {"http": stream_proxy, "https": stream_proxy} if stream_proxy else None
+                    resp = requests.get(stream_url, headers=stream_headers, proxies=proxies, stream=True, timeout=60)
                     ctype = (resp.headers.get("Content-Type") or "").lower()
                     if resp.status_code == 200 and ("video" in ctype or "octet-stream" in ctype):
                         direct_path = Path(tmp_dir) / "video.mp4"
