@@ -104,30 +104,34 @@ def _resolve_direct_youtube_for_item(
     tmdb_id: int | None,
     media_type: str,
     title_type: str,
-) -> tuple[str, str]:
+) -> tuple[str, str, str]:
     """
-    Resolves DIRECT `https://www.youtube.com/watch?v=...` links for:
+    Resolves DIRECT `https://www.youtube.com/watch?v=...` links AND exact `release_date` (`YYYY-MM-DD`):
       1. Official Trailer (`youtube_trailer_url`)
       2. Official YouTube Video (`youtube_official_url`)
-    Uses TMDB `/videos` first (official studio videos), then falls back to extracting
-    direct `watch?v=` video IDs from YouTube search HTML.
+      3. Exact TMDB `release_date` / `first_air_date` (`exact_date`)
+    Uses TMDB `/{movie|tv}/{id}?append_to_response=videos` (single request), then falls back
+    to extracting direct `watch?v=` video IDs from YouTube search HTML.
     """
     tr_url = ""
     off_url = ""
+    exact_date = ""
 
-    # 1. Official TMDB /videos API (returns verified studio YouTube video keys)
+    # 1. Official TMDB /{movie|tv}/{id}?append_to_response=videos (gets exact release_date + studio YouTube videos)
     if tmdb_id and TMDB_API_KEY:
         endpoint = "tv" if (media_type == "tv" or title_type in ("tvSeries", "tvMiniSeries")) else "movie"
         try:
             r = requests.get(
-                f"https://api.themoviedb.org/3/{endpoint}/{int(tmdb_id)}/videos",
-                params={"api_key": TMDB_API_KEY, "language": "en-US"},
+                f"https://api.themoviedb.org/3/{endpoint}/{int(tmdb_id)}",
+                params={"api_key": TMDB_API_KEY, "language": "en-US", "append_to_response": "videos"},
                 headers={"User-Agent": _UA},
                 timeout=5,
             )
             if r.status_code == 200:
+                data = r.json()
+                exact_date = str(data.get("release_date") or data.get("first_air_date") or "").strip()
                 vids = [
-                    v for v in (r.json().get("results") or [])
+                    v for v in ((data.get("videos") or {}).get("results") or [])
                     if v.get("site") == "YouTube" and v.get("key")
                 ]
                 if vids:
@@ -179,7 +183,7 @@ def _resolve_direct_youtube_for_item(
         except Exception:
             pass
 
-    return tr_url, off_url
+    return tr_url, off_url, exact_date
 
 
 class FilmographyDB:
@@ -224,7 +228,7 @@ class FilmographyDB:
         return conn
 
     def _enrich_direct_youtube_links(self, items: list[dict[str, Any]], max_workers: int = 16) -> None:
-        """Resolves direct `https://www.youtube.com/watch?v=...` links in parallel with persistent caching."""
+        """Resolves direct `https://www.youtube.com/watch?v=...` links & exact TMDB release_dates in parallel."""
         if not items:
             return
 
@@ -236,7 +240,13 @@ class FilmographyDB:
                 ttype = str(it.get("title_type") or "")
                 ckey = f"{mtype or ttype}:{tid}" if tid else f"q:{it.get('title','')}:{it.get('year','')}"
                 cached = self._yt_cache.get(ckey)
-                if isinstance(cached, list) and len(cached) == 2:
+                has_exact_rd = len(str(it.get("release_date") or "")) >= 10
+                if isinstance(cached, list) and len(cached) >= 3:
+                    it["youtube_trailer_url"] = cached[0]
+                    it["youtube_official_url"] = cached[1]
+                    if cached[2] and not has_exact_rd:
+                        it["release_date"] = cached[2]
+                elif isinstance(cached, list) and len(cached) == 2 and (has_exact_rd or not tid):
                     it["youtube_trailer_url"] = cached[0]
                     it["youtube_official_url"] = cached[1]
                 else:
@@ -245,25 +255,27 @@ class FilmographyDB:
         if not to_fetch:
             return
 
-        def _worker(pair: tuple[str, dict[str, Any]]) -> tuple[str, dict[str, Any], str, str]:
+        def _worker(pair: tuple[str, dict[str, Any]]) -> tuple[str, dict[str, Any], str, str, str]:
             ckey, it = pair
-            tr_u, off_u = _resolve_direct_youtube_for_item(
+            tr_u, off_u, exact_rd = _resolve_direct_youtube_for_item(
                 title=str(it.get("title") or ""),
                 year=it.get("year"),
                 tmdb_id=it.get("tmdb_id"),
                 media_type=str(it.get("media_type") or ""),
                 title_type=str(it.get("title_type") or ""),
             )
-            return ckey, it, tr_u, off_u
+            return ckey, it, tr_u, off_u, exact_rd
 
         changed = False
         with concurrent.futures.ThreadPoolExecutor(max_workers=min(max_workers, len(to_fetch))) as ex:
-            for ckey, it, tr_u, off_u in ex.map(_worker, to_fetch):
+            for ckey, it, tr_u, off_u, exact_rd in ex.map(_worker, to_fetch):
                 it["youtube_trailer_url"] = tr_u
                 it["youtube_official_url"] = off_u
-                if tr_u or off_u:
+                if exact_rd and len(str(it.get("release_date") or "")) < 10:
+                    it["release_date"] = exact_rd
+                if tr_u or off_u or exact_rd:
                     with self._yt_lock:
-                        self._yt_cache[ckey] = [tr_u, off_u]
+                        self._yt_cache[ckey] = [tr_u, off_u, exact_rd]
                         changed = True
         if changed:
             with self._yt_lock:
@@ -362,18 +374,23 @@ class FilmographyDB:
                     if len(other) < max_other:
                         other.append(item)
 
-            movies.sort(key=lambda x: (int(x.get("year") or 0), float(x.get("imdb_rating") or 0.0)), reverse=True)
-            tv_shows.sort(key=lambda x: (int(x.get("year") or 0), float(x.get("imdb_rating") or 0.0)), reverse=True)
-            other.sort(key=lambda x: (int(x.get("year") or 0), float(x.get("imdb_rating") or 0.0)), reverse=True)
+            if resolve_youtube:
+                self._enrich_direct_youtube_links(movies + tv_shows + other, max_workers=16)
 
-            # Top 5 most notable movies (deduplicated, sorted by IMDb votes & rating) with exact release dates
+            def _latest_key(x: dict[str, Any]) -> tuple[int, str, float]:
+                yr = int(x.get("year") or 0)
+                rd = str(x.get("release_date") or "")
+                rd_sort = rd[:10] if len(rd) >= 10 else f"{yr:04d}-00-00"
+                return (yr, rd_sort, float(x.get("imdb_rating") or 0.0))
+
+            movies.sort(key=_latest_key, reverse=True)
+            tv_shows.sort(key=_latest_key, reverse=True)
+            other.sort(key=_latest_key, reverse=True)
+
+            # Latest 5 Movies (newest release dates first: e.g. 2027, 2026, 2026, 2025...)
             seen_top: set[str] = set()
             top_5_movies: list[dict[str, Any]] = []
-            for m in sorted(
-                all_movies_for_top,
-                key=lambda x: (int(x.get("imdb_votes") or 0), float(x.get("imdb_rating") or 0.0), int(x.get("year") or 0)),
-                reverse=True,
-            ):
+            for m in movies:
                 tk = str(m.get("imdb_id") or m.get("tmdb_id") or m.get("title") or "").lower()
                 if tk in seen_top:
                     continue
@@ -381,9 +398,6 @@ class FilmographyDB:
                 top_5_movies.append(m)
                 if len(top_5_movies) >= 5:
                     break
-
-            if resolve_youtube:
-                self._enrich_direct_youtube_links(top_5_movies + movies + tv_shows + other, max_workers=16)
 
             summary = {
                 "acting_movies": int(st["acting_movie_count"]) if st else sum(1 for m in movies if "act" in m["role"].lower()),

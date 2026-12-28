@@ -186,21 +186,15 @@ def generate_html_report(
         film_html = ""
         if is_matched and isinstance(film, dict):
             s = film.get("summary") or {}
-            movies = sorted(
-                film.get("movies") or [],
-                key=lambda x: (int(x.get("year") or 0), float(x.get("imdb_rating") or 0.0)),
-                reverse=True,
-            )
-            tv_shows = sorted(
-                film.get("tv_shows") or [],
-                key=lambda x: (int(x.get("year") or 0), float(x.get("imdb_rating") or 0.0)),
-                reverse=True,
-            )
-            other = sorted(
-                film.get("other") or [],
-                key=lambda x: (int(x.get("year") or 0), float(x.get("imdb_rating") or 0.0)),
-                reverse=True,
-            )
+            def _latest_sort_key(x: dict[str, Any]) -> tuple[int, str, float]:
+                yr = int(x.get("year") or 0)
+                rd = str(x.get("release_date") or "")
+                rd_sort = rd[:10] if len(rd) >= 10 else f"{yr:04d}-00-00"
+                return (yr, rd_sort, float(x.get("imdb_rating") or 0.0))
+
+            movies = sorted(film.get("movies") or [], key=_latest_sort_key, reverse=True)
+            tv_shows = sorted(film.get("tv_shows") or [], key=_latest_sort_key, reverse=True)
+            other = sorted(film.get("other") or [], key=_latest_sort_key, reverse=True)
 
             contrib_html = (
                 '<div class="contrib-grid">'
@@ -247,7 +241,7 @@ def generate_html_report(
                     )
                 top5_html = (
                     '<div class="top5-wrap">'
-                    '  <div class="top5-head">🏆 Top 5 Movies (Exact Release Date)</div>'
+                    '  <div class="top5-head">🎬 Latest 5 Movies (Exact Release Date)</div>'
                     f'  <div class="top5-grid">{"".join(t5_cards)}</div>'
                     '</div>'
                 )
