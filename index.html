@@ -242,7 +242,13 @@
           meta = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(mObj.content.replace(/\n/g, "")), c => c.charCodeAt(0))));
         } catch (_) {}
 
-        renderResults(rows, repo, meta);
+        let likelyTitles = [];
+        try {
+          const ltObj = await ghFetch(`https://api.github.com/repos/${repo}/contents/docs/latest/likely_titles.json`);
+          likelyTitles = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(ltObj.content.replace(/\n/g, "")), c => c.charCodeAt(0))));
+        } catch (_) {}
+
+        renderResults(rows, repo, meta, likelyTitles);
         setStatus(
           `Loaded <b>${rows.length}</b> result(s)` +
           (meta.updated_at ? ` • Updated ${esc(meta.updated_at)}` : "") +
@@ -254,7 +260,7 @@
       }
     }
 
-    function renderResults(rows, repo, meta) {
+    function renderResults(rows, repo, meta, likelyTitles = []) {
       const matched = rows.filter(r => r.matched);
       const unmatched = rows.filter(r => !r.matched);
       $("filterPanel").style.display = "block";
@@ -384,7 +390,37 @@
           </div>`;
       }
 
-      let html = `<h2>Matched People (${matched.length})</h2><div class="grid">${
+      let likelyHtml = "";
+      if (Array.isArray(likelyTitles) && likelyTitles.length) {
+        const ltCards = likelyTitles.slice(0, 5).map((lt, idx) => {
+          const castTxt = (lt.matched_cast || []).map(c =>
+            `<b>${esc(c.name)}</b>` + (c.character ? ` as <i>"${esc(c.character)}"</i>` : (c.role ? ` (${esc(c.role)})` : ""))
+          ).join(" • ");
+          const stLnk = lt.stream_tmdb_url || lt.stream_imdb_url || "";
+          return `
+            <div class="card matched" style="${idx === 0 ? "border-color:#3fb950;" : ""}">
+              <div class="info">
+                <div class="card-head">
+                  <span class="rank">#${idx + 1}</span>
+                  <h3>${esc(lt.title)} (${esc(lt.release_date || lt.year || "—")})</h3>
+                  <span class="pill high" style="margin-left:auto;">${Number(lt.probability_pct || 0).toFixed(1)}% Probability</span>
+                </div>
+                <div class="pills">
+                  <span class="pill">${esc(lt.title_type || "")}</span>
+                  <span class="pill high">${lt.matched_count}/${lt.total_matched} matched cast</span>
+                  ${lt.imdb_rating ? `<span class="pill">★ ${lt.imdb_rating}</span>` : ""}
+                  ${stLnk ? `<a class="pill link" href="${esc(stLnk)}" target="_blank" rel="noopener">▶ Watch Stream</a>` : ""}
+                  ${lt.youtube_trailer_url ? `<a class="pill link" href="${esc(lt.youtube_trailer_url)}" target="_blank" rel="noopener">▶ Trailer</a>` : ""}
+                  ${lt.imdb_url ? `<a class="pill link imdb" href="${esc(lt.imdb_url)}" target="_blank" rel="noopener">IMDb</a>` : ""}
+                </div>
+                <div style="margin-top:8px;font-size:12.5px;color:#cbd5e1;">${castTxt}</div>
+              </div>
+            </div>`;
+        }).join("");
+        likelyHtml = `<h2>🎯 Likely Movie / TV Show / Entertainment Source</h2><div class="grid">${ltCards}</div>`;
+      }
+
+      let html = `${likelyHtml}<h2>Matched People (${matched.length})</h2><div class="grid">${
         matched.length ? matched.map((r, i) => cardHtml(i + 1, r, true)).join("") : `<div class="muted">No matched people above threshold.</div>`
       }</div>`;
 

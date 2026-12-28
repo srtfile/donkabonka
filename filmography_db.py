@@ -18,6 +18,7 @@ import concurrent.futures
 from datetime import date
 import json
 import logging
+import math
 import os
 from pathlib import Path
 import re
@@ -681,3 +682,189 @@ class FilmographyDB:
         except sqlite3.Error as exc:
             log.warning("Filmography lookup error for tmdb_id=%s: %s", tmdb_person_id, exc)
             return None
+
+    def identify_common_titles(
+        self,
+        matched_people: list[dict[str, Any]],
+        top_n: int = 8,
+        resolve_youtube: bool = True,
+    ) -> list[dict[str, Any]]:
+        """
+        Given 2+ matched people from an image or video, finds all Movies, TV Shows, or Other
+        entertainment titles where multiple matched people worked together, and ranks them with
+        a probability percentage (`probability_pct`) based on cast overlap, acting roles,
+        title type, IMDb popularity, and face-match confidence.
+        """
+        conn = self._conn()
+        if conn is None or not matched_people:
+            return []
+
+        # Deduplicate matched people by tmdb_id
+        by_tid: dict[int, dict[str, Any]] = {}
+        for p in matched_people:
+            tid = p.get("tmdb_id")
+            if tid is None:
+                continue
+            tid_i = int(tid)
+            sim = float(p.get("similarity", float(p.get("confidence_pct", p.get("confidence", 0.5))) / (100.0 if float(p.get("confidence_pct", 0.0)) > 1.0 else 1.0)))
+            if tid_i not in by_tid or sim > by_tid[tid_i]["sim"]:
+                by_tid[tid_i] = {"tmdb_id": tid_i, "name": str(p.get("name") or f"TMDB #{tid_i}"), "sim": sim}
+
+        if len(by_tid) < 2:
+            return []
+
+        tids = list(by_tid.keys())
+        total_matched = len(tids)
+        placeholders = ",".join("?" * len(tids))
+
+        try:
+            rows = conn.execute(
+                f"""
+                SELECT
+                    c.title_key, c.tmdb_person_id, c.category, c.characters,
+                    t.tconst, t.tmdb_id, t.media_type, t.title_type, t.primary_title,
+                    t.start_year, t.end_year, t.release_date, t.imdb_rating, t.imdb_votes,
+                    t.imdb_url, t.tmdb_url, t.poster_url
+                FROM credits c
+                JOIN titles t ON t.title_key = c.title_key
+                WHERE c.tmdb_person_id IN ({placeholders})
+                """,
+                tids,
+            ).fetchall()
+        except sqlite3.Error as exc:
+            log.warning("Common titles lookup error: %s", exc)
+            return []
+
+        # Group credits by title_key
+        titles_map: dict[str, dict[str, Any]] = {}
+        for r in rows:
+            tkey = str(r["title_key"])
+            pid = int(r["tmdb_person_id"])
+            cat = str(r["category"] or "cast").strip().lower()
+            char = str(r["characters"] or "").strip()
+
+            entry = titles_map.get(tkey)
+            if entry is None:
+                tt = r["title_type"] or ""
+                mtype = r["media_type"] or ""
+                is_tv = mtype == "tv" or tt in ("tvSeries", "tvMiniSeries")
+                t_tid = r["tmdb_id"]
+                t_imdb = str(r["tconst"] or "").strip()
+                entry = {
+                    "title_key": tkey,
+                    "title": r["primary_title"] or "Unknown",
+                    "year": r["start_year"],
+                    "end_year": r["end_year"],
+                    "release_date": str(r["release_date"] or "").strip(),
+                    "tmdb_id": t_tid,
+                    "imdb_id": t_imdb,
+                    "media_type": mtype,
+                    "title_type": tt,
+                    "imdb_rating": r["imdb_rating"],
+                    "imdb_votes": int(r["imdb_votes"] or 0),
+                    "poster_url": r["poster_url"] or "",
+                    "imdb_url": r["imdb_url"] or "",
+                    "tmdb_url": r["tmdb_url"] or "",
+                    "stream_tmdb_url": (f"https://vixsrc.to/tv/{int(t_tid)}/1/1" if is_tv else f"https://vixsrc.to/movie/{int(t_tid)}") if t_tid else "",
+                    "stream_imdb_url": (f"https://vixsrc.to/tv/{t_imdb}/1/1" if is_tv else f"https://vixsrc.to/movie/{t_imdb}") if t_imdb else "",
+                    "primesrc_tmdb_url": (f"https://primesrc.me/embed/tv?tmdb={int(t_tid)}&season=1&episode=1" if is_tv else f"https://primesrc.me/embed/movie?tmdb={int(t_tid)}") if t_tid else "",
+                    "primesrc_imdb_url": (f"https://primesrc.me/embed/tv?imdb={t_imdb}&season=1&episode=1" if is_tv else f"https://primesrc.me/embed/movie?imdb={t_imdb}") if t_imdb else "",
+                    "youtube_trailer_url": "",
+                    "youtube_official_url": "",
+                    "_cast_by_pid": {},
+                }
+                titles_map[tkey] = entry
+
+            cinfo = entry["_cast_by_pid"].get(pid)
+            if cinfo is None:
+                entry["_cast_by_pid"][pid] = {
+                    "tmdb_id": pid,
+                    "name": by_tid[pid]["name"],
+                    "sim": by_tid[pid]["sim"],
+                    "roles": [cat] if cat else [],
+                    "characters": [char] if char else [],
+                }
+            else:
+                if cat and cat not in cinfo["roles"]:
+                    cinfo["roles"].append(cat)
+                if char and char not in cinfo["characters"]:
+                    cinfo["characters"].append(char)
+
+        # Keep titles with >= 2 matched people and compute likelihood score
+        scored: list[tuple[float, dict[str, Any]]] = []
+        for entry in titles_map.values():
+            cast_dict = entry.pop("_cast_by_pid")
+            m_cnt = len(cast_dict)
+            if m_cnt < 2:
+                continue
+
+            acting_cnt = 0
+            non_archive_cnt = 0
+            sims: list[float] = []
+            matched_cast: list[dict[str, str]] = []
+            for cinfo in sorted(cast_dict.values(), key=lambda x: x["sim"], reverse=True):
+                roles_lo = [rl.lower() for rl in cinfo["roles"]]
+                is_acting = any(rl in ("actor", "actress", "cast") for rl in roles_lo)
+                is_archive_only = all(rl in ("archive_footage", "archive_sound", "self") for rl in roles_lo)
+                if is_acting:
+                    acting_cnt += 1
+                if not is_archive_only:
+                    non_archive_cnt += 1
+                sims.append(cinfo["sim"])
+                matched_cast.append({
+                    "name": cinfo["name"],
+                    "role": ", ".join(r.replace("_", " ").title() for r in cinfo["roles"]),
+                    "character": ", ".join(cinfo["characters"]),
+                })
+
+            tt = entry["title_type"]
+            if tt in ("movie", "tvMovie"):
+                type_bonus = 1.35
+            elif tt in ("tvSeries", "tvMiniSeries"):
+                type_bonus = 1.05
+            elif tt in ("short", "tvSpecial"):
+                type_bonus = 0.45
+            else:
+                type_bonus = 0.0
+
+            overlap_ratio = m_cnt / total_matched
+            acting_ratio = acting_cnt / total_matched
+            non_arch_ratio = non_archive_cnt / total_matched
+            votes_score = math.log10(max(1, entry["imdb_votes"]) + 10.0)
+            avg_sim = sum(sims) / max(1, len(sims))
+
+            # Penalize pure talk-show / archive-footage compilations when real movies/shows exist
+            score = (
+                4.8 * overlap_ratio
+                + 3.6 * acting_ratio
+                + 1.0 * non_arch_ratio
+                + type_bonus
+                + 0.55 * votes_score
+                + 1.0 * avg_sim
+            )
+
+            entry["matched_count"] = m_cnt
+            entry["total_matched"] = total_matched
+            entry["acting_count"] = acting_cnt
+            entry["matched_cast"] = matched_cast
+            entry["_raw_score"] = score
+            scored.append((score, entry))
+
+        if not scored:
+            return []
+
+        scored.sort(key=lambda x: (x[0], x[1]["matched_count"], x[1]["imdb_votes"]), reverse=True)
+        top_items = [e for _, e in scored[:top_n]]
+
+        # Softmax probability distribution over top candidates (temperature = 0.85 for sharp winner separation)
+        max_s = max(e["_raw_score"] for e in top_items)
+        exps = [math.exp((e["_raw_score"] - max_s) / 0.85) for e in top_items]
+        sum_exp = sum(exps) or 1.0
+        for e, ex_v in zip(top_items, exps):
+            e["probability_pct"] = round(min(99.9, max(0.1, (ex_v / sum_exp) * 100.0)), 1)
+            e.pop("_raw_score", None)
+
+        if resolve_youtube:
+            self._enrich_direct_youtube_links(top_items[:5], max_workers=8)
+
+        return top_items

@@ -81,6 +81,7 @@ def generate_html_report(
     source: str,
     out_path: Path,
     title: str = "Entertainment Face Recognition & Filmography Report",
+    likely_titles: list[dict[str, Any]] | None = None,
 ) -> Path:
     """Writes a self-contained modern HTML webpage of matched & unmatched people and returns its Path."""
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -417,6 +418,77 @@ def generate_html_report(
     matched_cards = "\n".join(_render_card(i, h, True) for i, h in enumerate(matched, start=1))
     unmatched_cards = "\n".join(_render_card(i, h, False) for i, h in enumerate(unmatched, start=1))
 
+    likely_section = ""
+    if likely_titles:
+        lt_cards: list[str] = []
+        for l_idx, lt in enumerate(likely_titles[:6], start=1):
+            l_title = html.escape(str(lt.get("title") or "Unknown"))
+            l_rel = html.escape(_fmt_release_date(lt.get("release_date"), lt.get("year")))
+            l_prob = float(lt.get("probability_pct") or 0.0)
+            l_type = html.escape(str(lt.get("title_type") or "Title").replace("tv", "TV ").strip().title())
+            l_rat = f'<span class="rat">★ {float(lt["imdb_rating"]):.1f}</span>' if lt.get("imdb_rating") is not None else ""
+            l_cnt = f'{int(lt.get("matched_count") or 0)}/{int(lt.get("total_matched") or 0)} matched cast'
+            l_pr = str(lt.get("poster_url") or "")
+            l_p = _fast_poster_url(l_pr)
+            l_pb = _full_poster_url(l_pr)
+            l_img = (
+                f'<img class="lt-poster zoomable" src="{html.escape(l_p)}" data-full="{html.escape(l_pb)}" '
+                f'data-cap="{l_title} ({l_rel})" title="Click to view full-size poster" loading="lazy">'
+                if l_p else '<div class="lt-poster-ph">🎬</div>'
+            )
+            cast_bits = []
+            for mc in (lt.get("matched_cast") or []):
+                cn = html.escape(str(mc.get("name") or ""))
+                cr = html.escape(str(mc.get("role") or ""))
+                ch = html.escape(str(mc.get("character") or ""))
+                c_txt = f"<b>{cn}</b>" + (f" ({cr})" if cr else "") + (f' as <i>“{ch}”</i>' if ch else "")
+                cast_bits.append(f'<span class="lt-cast-chip">{c_txt}</span>')
+            l_links = []
+            if lt.get("stream_tmdb_url"):
+                l_links.append(f'<a class="mini-lnk stream" href="{html.escape(str(lt["stream_tmdb_url"]))}" target="_blank" rel="noopener">▶ Watch Stream (TMDB)</a>')
+            if lt.get("stream_imdb_url"):
+                l_links.append(f'<a class="mini-lnk stream-imdb" href="{html.escape(str(lt["stream_imdb_url"]))}" target="_blank" rel="noopener">▶ Watch Stream (IMDb)</a>')
+            lp_sub = []
+            if lt.get("primesrc_tmdb_url"):
+                lp_sub.append(f'<a href="{html.escape(str(lt["primesrc_tmdb_url"]))}" target="_blank" rel="noopener">PrimeSrc (TMDB)</a>')
+            if lt.get("primesrc_imdb_url"):
+                lp_sub.append(f'<a href="{html.escape(str(lt["primesrc_imdb_url"]))}" target="_blank" rel="noopener">PrimeSrc (IMDb)</a>')
+            if lp_sub:
+                l_links.append(f'<details class="stream-menu"><summary>▾ More Streams</summary><div class="stream-drop">{"".join(lp_sub)}</div></details>')
+            if lt.get("youtube_trailer_url"):
+                l_links.append(f'<a class="mini-lnk yt-tr" href="{html.escape(str(lt["youtube_trailer_url"]))}" target="_blank" rel="noopener">▶ Official Trailer</a>')
+            if lt.get("imdb_url"):
+                l_links.append(f'<a class="mini-lnk imdb" href="{html.escape(str(lt["imdb_url"]))}" target="_blank" rel="noopener">IMDb</a>')
+            if lt.get("tmdb_url"):
+                l_links.append(f'<a class="mini-lnk tmdb" href="{html.escape(str(lt["tmdb_url"]))}" target="_blank" rel="noopener">TMDB</a>')
+
+            best_cls = " lt-best" if l_idx == 1 else ""
+            lt_cards.append(
+                f'<div class="lt-card{best_cls}">'
+                f'  {l_img}'
+                '  <div class="lt-body">'
+                '    <div class="lt-head">'
+                f'      <span class="lt-rank">#{l_idx}</span>'
+                f'      <span class="lt-title">{l_title}</span>'
+                f'      <span class="film-yr">📅 {l_rel}</span>'
+                f'      <span class="pill">{l_type}</span>'
+                f'      <span class="pill high">{l_cnt}</span>'
+                f'      {l_rat}'
+                f'      <span class="lt-prob">{l_prob:.1f}% Match</span>'
+                '    </div>'
+                f'    <div class="bar-wrap"><div class="bar high" style="width:{max(3, min(100, int(round(l_prob))))}%"></div></div>'
+                f'    <div class="lt-cast-row">{"".join(cast_bits)}</div>'
+                f'    <div class="row-links" style="margin-top:8px;">{"".join(l_links)}</div>'
+                '  </div>'
+                '</div>'
+            )
+        likely_section = f"""
+        <section class="lt-section">
+          <h2>🎯 Likely Movie / TV Show / Entertainment Source</h2>
+          <div class="lt-list">{"".join(lt_cards)}</div>
+        </section>
+        """
+
     if not matched_cards:
         matched_cards = '<div class="empty">No matched people met the similarity benchmark.</div>'
 
@@ -679,6 +751,34 @@ def generate_html_report(
     .mini-lnk:hover {{ filter: brightness(1.25); }}
     .film-empty {{ color: var(--muted); font-size: 12.5px; padding: 10px 4px; }}
     .empty {{ color: var(--muted); padding: 24px; text-align: center; background: var(--panel); border-radius: 10px; }}
+    .lt-section {{ margin-bottom: 22px; }}
+    .lt-list {{ display: flex; flex-direction: column; gap: 12px; }}
+    .lt-card {{
+      display: flex; gap: 14px; align-items: flex-start; background: var(--panel);
+      border: 1px solid #26354d; border-radius: 13px; padding: 14px;
+    }}
+    .lt-card.lt-best {{
+      background: linear-gradient(135deg, #132236 0%, #131926 100%);
+      border: 1px solid rgba(63,185,80,0.55); box-shadow: 0 8px 28px rgba(16,185,129,0.12);
+    }}
+    .lt-poster, .lt-poster-ph {{
+      width: 68px; height: 100px; border-radius: 8px; object-fit: cover; flex-shrink: 0;
+      border: 1px solid #303d54; background: #0b0f17;
+    }}
+    .lt-poster-ph {{ display: flex; align-items: center; justify-content: center; font-size: 24px; }}
+    .lt-body {{ flex: 1; min-width: 0; }}
+    .lt-head {{ display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }}
+    .lt-rank {{ background: #1f6feb; color: #fff; padding: 2px 8px; border-radius: 6px; font-size: 12px; font-weight: 700; }}
+    .lt-title {{ font-size: 17px; font-weight: 700; color: #fff; }}
+    .lt-prob {{
+      margin-left: auto; background: rgba(63,185,80,0.2); border: 1px solid rgba(63,185,80,0.45);
+      color: #56d364; padding: 3px 10px; border-radius: 999px; font-size: 12.5px; font-weight: 700;
+    }}
+    .lt-cast-row {{ display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }}
+    .lt-cast-chip {{
+      background: #0d1320; border: 1px solid #243044; color: #cbd5e1;
+      padding: 3px 9px; border-radius: 6px; font-size: 12px;
+    }}
   </style>
 </head>
 <body>
@@ -695,6 +795,8 @@ def generate_html_report(
         <input id="q" type="text" placeholder="Filter results by name, profession, country, birth year, TMDB/IMDb ID...">
       </div>
     </header>
+
+    {likely_section}
 
     <section>
       <h2>Matched People ({len(matched)})</h2>

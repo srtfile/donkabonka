@@ -1360,6 +1360,20 @@ def main() -> None:
     if args.save_dir:
         out_json = args.save_dir / "results.json"
         out_json.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
+        # Predict likely Movie / TV Show / Entertainment source when 2+ matched people appear together
+        matched_rows = [r for r in report if r.get("matched") and r.get("tmdb_id") is not None]
+        likely_titles = rec.filmography_db.identify_common_titles(matched_rows, top_n=8) if len(matched_rows) >= 2 else []
+        if likely_titles:
+            (args.save_dir / "likely_titles.json").write_text(
+                json.dumps(likely_titles, indent=2, ensure_ascii=False), encoding="utf-8"
+            )
+            print("\n=== Likely Movie / TV Show / Entertainment Source ===")
+            for idx_lt, lt in enumerate(likely_titles[:5], start=1):
+                print(
+                    f"  #{idx_lt} {lt['title']} ({lt.get('release_date') or lt.get('year') or '—'}) "
+                    f"[{lt.get('title_type')}] — {lt['probability_pct']:.1f}% probability "
+                    f"({lt['matched_count']}/{lt['total_matched']} matched cast)"
+                )
         # Also generate a self-contained HTML webpage report with embedded face crops
         html_hits: list[dict[str, Any]] = []
         for row in report:
@@ -1373,7 +1387,12 @@ def main() -> None:
             h_item["similarity"] = float(row.get("confidence_pct", 0.0)) / 100.0
             html_hits.append(h_item)
         src_label = str(url_target or video_target or image_target or "")
-        out_html = generate_html_report(html_hits, source=src_label, out_path=args.save_dir / "report.html")
+        out_html = generate_html_report(
+            html_hits,
+            source=src_label,
+            out_path=args.save_dir / "report.html",
+            likely_titles=likely_titles,
+        )
         print(f"\nSaved extracted HD human faces, JSON & HTML webpage report to:\n  {out_html.resolve()}")
 
 
