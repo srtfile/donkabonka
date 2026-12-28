@@ -45,7 +45,6 @@ from embed_resolver import resolve_embed_stream
 from face_engine import EMBEDDING_DIM, FaceEngine
 from filmography_db import FilmographyDB
 from html_report import generate_html_report
-from scene_identifier import SceneIdentifier
 
 logging.basicConfig(
     level=logging.INFO,
@@ -139,10 +138,7 @@ class EntertainmentFaceRecognizer:
         self.embeddings: np.ndarray = np.empty((0, EMBEDDING_DIM), dtype=np.float32)
         self.index_backend: str | None = None
         self.last_preview_frame_jpg: bytes | None = None
-        self.last_scene_frames_bgr: list[np.ndarray] = []
-        self.last_source_title: str = ""
         self.filmography_db = FilmographyDB(self.data_dir / "entertainment.db")
-        self.scene_identifier = SceneIdentifier(self.filmography_db)
         self.reload_index()
 
     @staticmethod
@@ -452,8 +448,6 @@ class EntertainmentFaceRecognizer:
         img = cv2.imdecode(buf, cv2.IMREAD_COLOR)
         if img is None:
             raise ValueError(f"Could not decode image from URL: {image_url}")
-        self.last_scene_frames_bgr = [img]
-        self.last_source_title = image_url
         matches = self.recognize_frame(img, use_flip_tta=True)
         annotated = self.annotate_image(img, matches)
         return annotated, matches
@@ -465,8 +459,6 @@ class EntertainmentFaceRecognizer:
         img = cv2.imdecode(np.fromfile(raw_str, dtype=np.uint8), cv2.IMREAD_COLOR)
         if img is None:
             raise ValueError(f"Could not read image: {image_path}")
-        self.last_scene_frames_bgr = [img]
-        self.last_source_title = Path(raw_str).name
         matches = self.recognize_frame(img, use_flip_tta=True)
         annotated = self.annotate_image(img, matches)
         return annotated, matches
@@ -949,16 +941,6 @@ class EntertainmentFaceRecognizer:
         """
         analyzer = self._ensure_analyzer()
         total_fr = len(frames)
-        self.last_scene_frames_bgr = []
-        if frames:
-            step = max(1, total_fr // 6)
-            for _ts, _fr in frames[::step][:6]:
-                if _fr is not None and _fr.size > 0:
-                    h0, w0 = _fr.shape[:2]
-                    if w0 > 640:
-                        scale = 640.0 / w0
-                        _fr = cv2.resize(_fr, (640, max(1, int(h0 * scale))), interpolation=cv2.INTER_AREA)
-                    self.last_scene_frames_bgr.append(_fr)
         pending_crops: list[np.ndarray] = []
         pending_meta: list[tuple[int, float, float, bytes | None]] = []
 
@@ -1041,9 +1023,6 @@ class EntertainmentFaceRecognizer:
                 raise RuntimeError("Google Drive link returned HTML instead of video (ensure sharing is set to 'Anyone with the link').")
 
         total_bytes = int(resp.headers.get("Content-Length") or 0)
-        cd_hdr = resp.headers.get("Content-Disposition") or ""
-        m_cd = re.search(r'filename\*?=(?:UTF-8\'\')?"?([^";\r\n]+)"?', cd_hdr, re.IGNORECASE)
-        gdrive_fname = m_cd.group(1).strip() if m_cd else ""
         written = 0
         last_pct = -1
         with dest.open("wb") as fh:
@@ -1061,14 +1040,7 @@ class EntertainmentFaceRecognizer:
                         progress_cb(min(written, total_bytes), total_bytes * 4)
         if written == 0:
             raise RuntimeError("Google Drive download produced an empty file.")
-        log.info("Downloaded Google Drive video: %.1f MB%s", written / 1048576, f" ({gdrive_fname})" if gdrive_fname else "")
-        if gdrive_fname:
-            named_dest = dest.parent / re.sub(r'[<>:"/\\|?*]+', "_", gdrive_fname)
-            try:
-                dest.replace(named_dest)
-                return named_dest
-            except OSError:
-                pass
+        log.info("Downloaded Google Drive video: %.1f MB", written / 1048576)
         return dest
 
     def recognize_online_video(
@@ -1096,7 +1068,6 @@ class EntertainmentFaceRecognizer:
         if gdrive_id:
             with tempfile.TemporaryDirectory(prefix="entface_gdrive_") as tmp_dir:
                 vid_path = self._download_gdrive_video(gdrive_id, Path(tmp_dir) / "gdrive_video.mp4", progress_cb=progress_cb)
-                self.last_source_title = vid_path.name
                 return self.recognize_video_file(
                     vid_path,
                     sample_interval_sec=sample_interval_sec,
@@ -1258,7 +1229,6 @@ def main() -> None:
     parser.add_argument("--max-minutes", type=float, default=0.0, help="Process only the first N minutes of the video (0 = full length).")
     parser.add_argument("--interval", type=float, default=2.0, help="Seconds between frames in local --full-scan mode (default: 2.0).")
     parser.add_argument("--require-index", action="store_true", help="Fail immediately if face_index.npz is missing or empty.")
-    parser.add_argument("--identify-scene", action="store_true", help="Enable non-AI Movie/TV Show Scene Identification (default: OFF).")
     parser.add_argument("--save-dir", type=Path, default=None, help="Optional output folder to save extracted HD straight human faces + results.json.")
     args = parser.parse_args()
 
@@ -1390,30 +1360,19 @@ def main() -> None:
     if args.save_dir:
         out_json = args.save_dir / "results.json"
         out_json.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
-        # Non-AI Movie / TV Show Scene Identification (default OFF unless --identify-scene is set)
+        # Predict likely Movie / TV Show / Entertainment source when 2+ matched people appear together
         matched_rows = [r for r in report if r.get("matched") and r.get("tmdb_id") is not None]
-        src_label = str(url_target or video_target or image_target or "")
-        likely_titles: list[dict[str, Any]] = []
-        if args.identify_scene:
-            likely_titles = rec.scene_identifier.identify_scene(
-                matched_people=matched_rows,
-                scene_frames_bgr=rec.last_scene_frames_bgr,
-                source_hint=rec.last_source_title or src_label,
-                source_url=str(url_target or (image_target if str(image_target or "").startswith("http") else "")),
-                top_n=6,
-            )
-        elif len(matched_rows) >= 2:
-            likely_titles = rec.filmography_db.identify_common_titles(matched_rows, top_n=8)
+        likely_titles = rec.filmography_db.identify_common_titles(matched_rows, top_n=8) if len(matched_rows) >= 2 else []
         if likely_titles:
             (args.save_dir / "likely_titles.json").write_text(
                 json.dumps(likely_titles, indent=2, ensure_ascii=False), encoding="utf-8"
             )
-            print("\n=== Identified Movie / TV Show / Entertainment ===")
+            print("\n=== Likely Movie / TV Show / Entertainment Source ===")
             for idx_lt, lt in enumerate(likely_titles[:5], start=1):
-                reasons_s = f" | {', '.join(lt['match_reasons'])}" if lt.get("match_reasons") else ""
                 print(
                     f"  #{idx_lt} {lt['title']} ({lt.get('release_date') or lt.get('year') or '—'}) "
-                    f"[{lt.get('title_type')}] — {lt['probability_pct']:.1f}% probability{reasons_s}"
+                    f"[{lt.get('title_type')}] — {lt['probability_pct']:.1f}% probability "
+                    f"({lt['matched_count']}/{lt['total_matched']} matched cast)"
                 )
         # Also generate a self-contained HTML webpage report with embedded face crops
         html_hits: list[dict[str, Any]] = []
@@ -1427,12 +1386,12 @@ def main() -> None:
             h_item["face_crop_jpg"] = crop_bytes
             h_item["similarity"] = float(row.get("confidence_pct", 0.0)) / 100.0
             html_hits.append(h_item)
+        src_label = str(url_target or video_target or image_target or "")
         out_html = generate_html_report(
             html_hits,
             source=src_label,
             out_path=args.save_dir / "report.html",
             likely_titles=likely_titles,
-            show_likely_open=bool(args.identify_scene),
         )
         print(f"\nSaved extracted HD human faces, JSON & HTML webpage report to:\n  {out_html.resolve()}")
 

@@ -31,11 +31,6 @@ on:
         required: false
         default: "0.40"
         type: string
-      identify_scene:
-        description: "Identify exact Movie / TV Show from scene clip (non-AI, default: OFF)"
-        required: false
-        default: false
-        type: boolean
       npz_url:
         description: "Optional direct download URL for face_index.npz (if >100MB and hosted externally / Release)"
         required: false
@@ -108,10 +103,6 @@ jobs:
           YOUTUBE_COOKIES: ${{ secrets.YOUTUBE_COOKIES }}
         run: |
           MODE="${{ inputs.scan_mode || 'minutes' }}"
-          SCENE_FLAG=""
-          if [ "${{ inputs.identify_scene }}" = "true" ]; then
-            SCENE_FLAG="--identify-scene"
-          fi
           if [ "${MODE}" = "full" ]; then
             echo "Running FULL VIDEO mode (0s -> end, every 3.0s / all HLS segments)..."
             python recognizer.py \
@@ -120,7 +111,6 @@ jobs:
               --interval 3.0 \
               --require-index \
               --threshold "${{ inputs.threshold || '0.40' }}" \
-              ${SCENE_FLAG} \
               --save-dir results
           elif [ "${MODE}" = "fast" ]; then
             echo "Running FAST mode (${{ inputs.frames || '80' }} HD checkpoints across 0s -> end)..."
@@ -129,7 +119,6 @@ jobs:
               --frames "${{ inputs.frames || '80' }}" \
               --require-index \
               --threshold "${{ inputs.threshold || '0.40' }}" \
-              ${SCENE_FLAG} \
               --save-dir results
           else
             MINS="${{ inputs.max_minutes || '20' }}"
@@ -141,7 +130,6 @@ jobs:
               --interval 3.0 \
               --require-index \
               --threshold "${{ inputs.threshold || '0.40' }}" \
-              ${SCENE_FLAG} \
               --save-dir results
           fi
 
