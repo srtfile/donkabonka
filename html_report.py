@@ -1,12 +1,6 @@
 """
-html_report.py — Generates a sleek, self-contained dark-themed .html webpage for face match results.
-
-Shows:
-  - Source media info & summary stats (matched, unmatched, total detections)
-  - Live client-side filter/search box
-  - Matched person cards with side-by-side Input Straight HD Face + Database Portrait,
-    confidence bar, profession, country, timestamps, and clickable TMDB / IMDb links
-  - Unmatched characters section with extracted face thumbnails & closest DB candidate
+html_report.py — Generates a sleek, self-contained dark-themed .html webpage for face match results
+and full career filmography (Movies, TV Shows, Other works, roles, characters, ratings & links).
 """
 
 from __future__ import annotations
@@ -37,16 +31,29 @@ def _file_to_data_uri(path_str: str | None) -> str:
         return ""
 
 
+def _role_class(role: str) -> str:
+    r = role.lower()
+    if "act" in r:
+        return "role-actor"
+    if "direct" in r:
+        return "role-director"
+    if "produc" in r:
+        return "role-producer"
+    if "writ" in r:
+        return "role-writer"
+    return "role-other"
+
+
 def generate_html_report(
     hits: list[dict[str, Any]],
     source: str,
     out_path: Path,
-    title: str = "Entertainment Face Recognition Report",
+    title: str = "Entertainment Face Recognition & Filmography Report",
 ) -> Path:
     """Writes a self-contained modern HTML webpage of matched & unmatched people and returns its Path."""
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
-    matched = [h for h in hits if h.get("matched", True) and not h.get("db_search", False)]
+    matched = [h for h in hits if h.get("matched", True)]
     unmatched = [h for h in hits if not h.get("matched", True)]
     now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
@@ -54,6 +61,7 @@ def generate_html_report(
         name = html.escape(str(h.get("name") or "Unknown"))
         prof = html.escape(str(h.get("profession") or ""))
         country = html.escape(str(h.get("country") or ""))
+        is_db_search = bool(h.get("db_search", False))
         sim = float(h.get("similarity", float(h.get("confidence_pct", 0.0)) / 100.0))
         pct = int(round(sim * 100))
         tid = h.get("tmdb_id")
@@ -75,7 +83,7 @@ def generate_html_report(
 
         thumbs_html = ""
         if is_matched:
-            if input_src:
+            if input_src and not is_db_search:
                 thumbs_html += (
                     '<div class="thumb-col">'
                     f'<img src="{input_src}" alt="Input Face" loading="lazy">'
@@ -111,11 +119,16 @@ def generate_html_report(
 
         meta_bits: list[str] = []
         if is_matched:
-            meta_bits.append(f'<span class="pill {bar_cls}">{tier} • {pct}% ({sim:.3f})</span>')
+            if is_db_search:
+                meta_bits.append('<span class="pill high">Indexed in .npz</span>')
+            else:
+                meta_bits.append(f'<span class="pill {bar_cls}">{tier} • {pct}% ({sim:.3f})</span>')
             if prof:
                 meta_bits.append(f'<span class="pill">{prof}</span>')
             if country and country != "Unknown":
                 meta_bits.append(f'<span class="pill">{country}</span>')
+            if h.get("birthday"):
+                meta_bits.append(f'<span class="pill">Born {html.escape(str(h["birthday"]))}</span>')
         else:
             closest = html.escape(str(h.get("closest_name") or "None"))
             meta_bits.append(f'<span class="pill low">Closest DB: {closest} ({sim:.3f})</span>')
@@ -127,11 +140,11 @@ def generate_html_report(
 
         bar_html = (
             f'<div class="bar-wrap"><div class="bar {bar_cls}" style="width:{max(2, min(100, pct))}%"></div></div>'
-            if is_matched
+            if (is_matched and not is_db_search)
             else ""
         )
 
-        # Render full contribution stats + expandable Movies / TV Shows / Other filmography lists
+        # Render styled contribution stat cards + interactive tabbed Movies / TV Shows / Other filmography
         film_html = ""
         film = h.get("filmography")
         if is_matched and isinstance(film, dict):
@@ -141,45 +154,67 @@ def generate_html_report(
             other = film.get("other") or []
 
             contrib_html = (
-                '<div class="contrib-bar">'
-                f'<span>🎬 Movies: <b>{s.get("total_movies", len(movies))}</b> (acting: {s.get("acting_movies", 0)})</span>'
-                f'<span>📺 TV Shows: <b>{s.get("total_tv_shows", len(tv_shows))}</b> (acting: {s.get("acting_tv_shows", 0)})</span>'
-                f'<span>🎞 Other: <b>{s.get("other_titles", len(other))}</b></span>'
-                f'<span>⭐ Total Credits: <b>{s.get("total_all_credits", 0)}</b></span>'
+                '<div class="contrib-grid">'
+                f'<div class="cstat c-mov"><span class="clbl">🎬 Movies</span><span class="cval">{s.get("total_movies", len(movies))}</span><span class="csub">{s.get("acting_movies", 0)} acting</span></div>'
+                f'<div class="cstat c-tv"><span class="clbl">📺 TV Shows</span><span class="cval">{s.get("total_tv_shows", len(tv_shows))}</span><span class="csub">{s.get("acting_tv_shows", 0)} acting</span></div>'
+                f'<div class="cstat c-oth"><span class="clbl">🎞 Other</span><span class="cval">{s.get("other_titles", len(other))}</span><span class="csub">shorts / specials</span></div>'
+                f'<div class="cstat c-tot"><span class="clbl">⭐ Total Credits</span><span class="cval">{s.get("total_all_credits", 0)}</span><span class="csub">all roles</span></div>'
                 "</div>"
             )
 
-            def _render_list(sec_title: str, items: list[dict[str, Any]]) -> str:
+            def _render_rows(items: list[dict[str, Any]], empty_msg: str) -> str:
                 if not items:
-                    return ""
-                li_rows = []
+                    return f'<div class="film-empty">{html.escape(empty_msg)}</div>'
+                rows = []
                 for it in items:
                     t = html.escape(str(it.get("title") or "Unknown"))
-                    yr = html.escape(str(it.get("year") or "????"))
-                    role = html.escape(str(it.get("role") or "cast"))
+                    yr = str(it.get("year") or "")
+                    eyr = str(it.get("end_year") or "")
+                    yr_s = f"{yr}–{eyr}" if (yr and eyr and eyr != yr) else (yr or "—")
+                    role_raw = str(it.get("role") or "cast")
+                    role_disp = html.escape(role_raw.replace("_", " ").title())
+                    rcls = _role_class(role_raw)
                     char_raw = str(it.get("character") or "").strip()
-                    char_s = f' <span class="char">as "{html.escape(char_raw)}"</span>' if char_raw else ""
-                    rat = f' <span class="rat">★ {it["imdb_rating"]}</span>' if it.get("imdb_rating") else ""
-                    eps = f' <span class="eps">({it["episodes"]} ep)</span>' if it.get("episodes") else ""
-                    lnk = it.get("imdb_url") or it.get("tmdb_url") or ""
-                    title_el = f'<a href="{html.escape(lnk)}" target="_blank">{t}</a>' if lnk else t
-                    li_rows.append(
-                        f'<li><b>{title_el}</b> ({yr}) — <span class="role-tag">{role}</span>{char_s}{eps}{rat}</li>'
-                    )
-                return f'<div class="film-sec"><h4>{sec_title} ({len(items)})</h4><ul>{"".join(li_rows)}</ul></div>'
+                    char_s = f'<span class="char">as “{html.escape(char_raw)}”</span>' if char_raw else ""
+                    rat = f'<span class="rat">★ {float(it["imdb_rating"]):.1f}</span>' if it.get("imdb_rating") is not None else ""
+                    eps = f'<span class="eps">{int(it["episodes"])} ep</span>' if it.get("episodes") else ""
 
-            lists_html = (
-                _render_list("Movies", movies)
-                + _render_list("TV Shows", tv_shows)
-                + _render_list("Other Works (Shorts / Video / Specials)", other)
+                    ext_links = []
+                    if it.get("imdb_url"):
+                        ext_links.append(f'<a class="mini-lnk imdb" href="{html.escape(str(it["imdb_url"]))}" target="_blank">IMDb</a>')
+                    if it.get("tmdb_url"):
+                        ext_links.append(f'<a class="mini-lnk tmdb" href="{html.escape(str(it["tmdb_url"]))}" target="_blank">TMDB</a>')
+                    lnk_html = f'<div class="row-links">{"".join(ext_links)}</div>' if ext_links else ""
+
+                    rows.append(
+                        '<div class="film-row">'
+                        '  <div class="film-main">'
+                        f'    <span class="film-title">{t}</span>'
+                        f'    <span class="film-yr">{html.escape(yr_s)}</span>'
+                        f'    <span class="role-tag {rcls}">{role_disp}</span>'
+                        f"    {char_s}{eps}{rat}"
+                        "  </div>"
+                        f"  {lnk_html}"
+                        "</div>"
+                    )
+                return "".join(rows)
+
+            cid = f"c{rank}"
+            open_attr = " open" if rank <= 3 else ""
+            tabs_html = (
+                f'<details class="film-box"{open_attr}>'
+                f'  <summary>Filmography &amp; Roles — {len(movies)} Movies • {len(tv_shows)} TV Shows • {len(other)} Other</summary>'
+                f'  <div class="ftabs" data-card="{cid}">'
+                f'    <button type="button" class="ftab active" data-tab="{cid}-mov">Movies ({len(movies)})</button>'
+                f'    <button type="button" class="ftab" data-tab="{cid}-tv">TV Shows ({len(tv_shows)})</button>'
+                f'    <button type="button" class="ftab" data-tab="{cid}-oth">Other ({len(other)})</button>'
+                "  </div>"
+                f'  <div class="fpanel active" id="{cid}-mov">{_render_rows(movies, "No movie credits found.")}</div>'
+                f'  <div class="fpanel" id="{cid}-tv">{_render_rows(tv_shows, "No TV show credits found.")}</div>'
+                f'  <div class="fpanel" id="{cid}-oth">{_render_rows(other, "No other credits found.")}</div>'
+                "</details>"
             )
-            details_html = (
-                f'<details class="film-details"><summary>View Filmography &amp; Roles '
-                f'({len(movies)} Movies • {len(tv_shows)} TV • {len(other)} Other)</summary>{lists_html}</details>'
-                if lists_html
-                else ""
-            )
-            film_html = contrib_html + details_html
+            film_html = contrib_html + tabs_html
 
         badge_prefix = f"#{rank}" if is_matched else "?"
         card_cls = "card matched" if is_matched else "card unmatched"
@@ -187,13 +222,15 @@ def generate_html_report(
 
         return (
             f'<div class="{card_cls}" data-search="{search_text}">'
-            f'  <div class="thumbs">{thumbs_html}</div>'
-            f'  <div class="info">'
-            f'    <div class="card-head"><span class="rank">{badge_prefix}</span><h3>{name}</h3></div>'
-            f"    {bar_html}"
-            f'    <div class="pills">{"".join(meta_bits)}{links_html}</div>'
-            f"    {film_html}"
+            f'  <div class="card-top">'
+            f'    <div class="thumbs">{thumbs_html}</div>'
+            f'    <div class="info">'
+            f'      <div class="card-head"><span class="rank">{badge_prefix}</span><h3>{name}</h3></div>'
+            f"      {bar_html}"
+            f'      <div class="pills">{"".join(meta_bits)}{links_html}</div>'
+            f"    </div>"
             f"  </div>"
+            f"  {film_html}"
             f"</div>"
         )
 
@@ -220,90 +257,140 @@ def generate_html_report(
   <title>{html.escape(title)}</title>
   <style>
     :root {{
-      --bg: #0d1117; --panel: #161b22; --card: #0f141c; --border: #2b313a;
-      --text: #e6edf3; --muted: #8b949e; --accent: #58a6ff;
-      --high: #3fb950; --med: #d29922; --low: #f85149;
+      --bg: #0b0f17; --panel: #131926; --panel-2: #0f1420; --border: #243044;
+      --text: #e6edf3; --muted: #8b9bb4; --accent: #58a6ff;
+      --high: #3fb950; --med: #e3b341; --low: #f85149;
     }}
     * {{ box-sizing: border-box; }}
     body {{
-      margin: 0; padding: 24px; background: var(--bg); color: var(--text);
-      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      margin: 0; padding: 28px 20px; background: radial-gradient(circle at top, #131b2e 0%, var(--bg) 55%);
+      color: var(--text); font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
     }}
-    .wrap {{ max-width: 1280px; margin: 0 auto; }}
+    .wrap {{ max-width: 1180px; margin: 0 auto; }}
     header {{
-      background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
-      padding: 20px 24px; margin-bottom: 20px;
+      background: linear-gradient(135deg, #161f33 0%, #111827 100%);
+      border: 1px solid var(--border); border-radius: 14px;
+      padding: 22px 26px; margin-bottom: 24px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.35);
     }}
-    header h1 {{ margin: 0 0 8px; font-size: 22px; }}
+    header h1 {{ margin: 0 0 6px; font-size: 23px; letter-spacing: -0.2px; color: #fff; }}
     .source {{ color: var(--muted); font-size: 13px; word-break: break-all; margin-bottom: 14px; }}
     .stats {{ display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }}
     .stat {{
-      background: #1c2333; border: 1px solid #2b3a55; color: #79c0ff;
-      padding: 5px 12px; border-radius: 999px; font-size: 12px; font-weight: 600;
+      background: rgba(88,166,255,0.12); border: 1px solid rgba(88,166,255,0.28); color: #93c5fd;
+      padding: 5px 13px; border-radius: 999px; font-size: 12px; font-weight: 600;
     }}
     .filter-row {{ margin-top: 14px; }}
     .filter-row input {{
-      width: 100%; max-width: 420px; padding: 9px 12px; border-radius: 8px;
-      background: #0d1117; border: 1px solid #30363d; color: var(--text); font-size: 13px;
+      width: 100%; max-width: 460px; padding: 10px 14px; border-radius: 9px;
+      background: #0b101b; border: 1px solid #2b384f; color: var(--text); font-size: 13px;
+      outline: none;
     }}
-    h2 {{ font-size: 16px; color: #c9d1d9; margin: 22px 0 12px; }}
-    .grid {{
-      display: grid; grid-template-columns: repeat(auto-fill, minmax(460px, 1fr)); gap: 14px;
-    }}
+    .filter-row input:focus {{ border-color: var(--accent); }}
+    h2 {{ font-size: 16px; color: #cbd5e1; margin: 24px 0 14px; letter-spacing: 0.2px; }}
+    .grid {{ display: flex; flex-direction: column; gap: 18px; }}
     .card {{
-      display: flex; gap: 14px; background: var(--panel); border: 1px solid var(--border);
-      border-radius: 10px; padding: 14px; align-items: flex-start;
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: 14px; padding: 18px;
+      box-shadow: 0 6px 22px rgba(0,0,0,0.28);
     }}
     .card.unmatched {{ border-style: dashed; opacity: 0.92; }}
-    .thumbs {{ display: flex; gap: 8px; flex-shrink: 0; }}
-    .thumb-col {{ display: flex; flex-direction: column; align-items: center; gap: 4px; }}
+    .card-top {{ display: flex; gap: 16px; align-items: flex-start; }}
+    .thumbs {{ display: flex; gap: 10px; flex-shrink: 0; }}
+    .thumb-col {{ display: flex; flex-direction: column; align-items: center; gap: 5px; }}
     .thumb-col img, .no-img {{
-      width: 84px; height: 108px; object-fit: cover; border-radius: 7px;
-      border: 1px solid #30363d; background: #0d1117;
+      width: 92px; height: 118px; object-fit: cover; border-radius: 9px;
+      border: 1px solid #303d54; background: #0b0f17;
     }}
     .no-img {{
       display: flex; align-items: center; justify-content: center;
       color: var(--muted); font-size: 11px; text-align: center; padding: 6px;
     }}
-    .thumb-cap {{ font-size: 11px; color: var(--muted); }}
+    .thumb-cap {{ font-size: 11px; color: var(--muted); font-weight: 600; }}
     .info {{ flex: 1; min-width: 0; }}
-    .card-head {{ display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }}
+    .card-head {{ display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }}
     .rank {{
-      background: #21262d; color: var(--accent); padding: 2px 8px;
-      border-radius: 6px; font-size: 12px; font-weight: 700;
+      background: linear-gradient(135deg, #1f6feb, #3b82f6); color: #fff;
+      padding: 3px 9px; border-radius: 7px; font-size: 12px; font-weight: 700;
     }}
-    .card-head h3 {{ margin: 0; font-size: 16px; color: #fff; }}
+    .card-head h3 {{ margin: 0; font-size: 20px; color: #fff; }}
     .bar-wrap {{
-      height: 7px; background: #21262d; border-radius: 4px; overflow: hidden; margin-bottom: 10px;
+      height: 8px; background: #1e293b; border-radius: 999px; overflow: hidden; margin-bottom: 11px;
     }}
-    .bar.high {{ height: 100%; background: var(--high); }}
-    .bar.med  {{ height: 100%; background: var(--med); }}
-    .bar.low  {{ height: 100%; background: var(--low); }}
-    .pills {{ display: flex; flex-wrap: wrap; gap: 6px; }}
+    .bar.high {{ height: 100%; background: linear-gradient(90deg, #2ea043, #3fb950); }}
+    .bar.med  {{ height: 100%; background: linear-gradient(90deg, #d29922, #f0b429); }}
+    .bar.low  {{ height: 100%; background: linear-gradient(90deg, #da3633, #f85149); }}
+    .pills {{ display: flex; flex-wrap: wrap; gap: 7px; }}
     .pill {{
-      background: #21262d; color: #c9d1d9; border-radius: 6px;
-      padding: 3px 8px; font-size: 11.5px; text-decoration: none;
+      background: #1c2436; border: 1px solid #2a364d; color: #cbd5e1; border-radius: 7px;
+      padding: 4px 9px; font-size: 12px; text-decoration: none;
     }}
-    .pill.high {{ background: rgba(63,185,80,0.16); color: #3fb950; font-weight: 600; }}
-    .pill.med  {{ background: rgba(210,153,34,0.16); color: #d29922; font-weight: 600; }}
-    .pill.low  {{ background: rgba(248,81,73,0.16); color: #f85149; font-weight: 600; }}
-    .pill.link {{ background: rgba(88,166,255,0.15); color: #79c0ff; }}
-    .pill.link.imdb {{ background: rgba(245,197,24,0.16); color: #f5c518; }}
+    .pill.high {{ background: rgba(63,185,80,0.16); border-color: rgba(63,185,80,0.35); color: #56d364; font-weight: 600; }}
+    .pill.med  {{ background: rgba(227,179,65,0.16); border-color: rgba(227,179,65,0.35); color: #f0b429; font-weight: 600; }}
+    .pill.low  {{ background: rgba(248,81,73,0.16); border-color: rgba(248,81,73,0.35); color: #ff7b72; font-weight: 600; }}
+    .pill.link {{ background: rgba(88,166,255,0.14); border-color: rgba(88,166,255,0.35); color: #79c0ff; font-weight: 600; }}
+    .pill.link.imdb {{ background: rgba(245,197,24,0.14); border-color: rgba(245,197,24,0.35); color: #f5c518; }}
     .pill.link:hover {{ filter: brightness(1.2); }}
-    .contrib-bar {{
-      display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; padding: 7px 10px;
-      background: #0d1117; border: 1px solid #262c36; border-radius: 7px; font-size: 12px; color: #c9d1d9;
+
+    .contrib-grid {{
+      display: grid; grid-template-columns: repeat(4, minmax(120px, 1fr)); gap: 10px;
+      margin-top: 14px;
     }}
-    .film-details {{ margin-top: 8px; background: #0d1117; border: 1px solid #262c36; border-radius: 7px; padding: 8px 10px; }}
-    .film-details summary {{ cursor: pointer; font-size: 12px; font-weight: 600; color: var(--accent); }}
-    .film-sec h4 {{ margin: 10px 0 6px; font-size: 12.5px; color: #e6edf3; border-bottom: 1px solid #21262d; padding-bottom: 4px; }}
-    .film-sec ul {{ margin: 0; padding-left: 18px; max-height: 220px; overflow-y: auto; font-size: 12px; line-height: 1.55; }}
-    .film-sec a {{ color: #79c0ff; text-decoration: none; }}
-    .film-sec a:hover {{ text-decoration: underline; }}
-    .role-tag {{ background: #21262d; color: #a5d6ff; padding: 1px 6px; border-radius: 4px; font-size: 11px; }}
-    .char {{ color: #8b949e; font-style: italic; }}
-    .rat {{ color: #f5c518; font-weight: 600; }}
-    .eps {{ color: #8b949e; }}
+    @media (max-width: 680px) {{ .contrib-grid {{ grid-template-columns: repeat(2, 1fr); }} .card-top {{ flex-direction: column; }} }}
+    .cstat {{
+      background: var(--panel-2); border: 1px solid #222e42; border-radius: 10px;
+      padding: 10px 12px; display: flex; flex-direction: column; gap: 2px;
+    }}
+    .cstat .clbl {{ font-size: 11px; color: var(--muted); font-weight: 600; }}
+    .cstat .cval {{ font-size: 20px; font-weight: 700; color: #fff; line-height: 1.2; }}
+    .cstat .csub {{ font-size: 11px; color: #64748b; }}
+    .cstat.c-mov {{ border-left: 3px solid #38bdf8; }}
+    .cstat.c-tv  {{ border-left: 3px solid #a78bfa; }}
+    .cstat.c-oth {{ border-left: 3px solid #34d399; }}
+    .cstat.c-tot {{ border-left: 3px solid #f59e0b; }}
+
+    .film-box {{
+      margin-top: 12px; background: var(--panel-2); border: 1px solid #222e42;
+      border-radius: 10px; padding: 10px 14px;
+    }}
+    .film-box summary {{
+      cursor: pointer; font-size: 13px; font-weight: 600; color: #79c0ff; user-select: none;
+    }}
+    .ftabs {{ display: flex; gap: 6px; margin: 12px 0 8px; flex-wrap: wrap; }}
+    .ftab {{
+      background: #1a2234; border: 1px solid #2a364d; color: #94a3b8;
+      padding: 6px 13px; border-radius: 7px; font-size: 12px; font-weight: 600; cursor: pointer;
+    }}
+    .ftab:hover {{ color: #e2e8f0; border-color: #3b4c6b; }}
+    .ftab.active {{ background: #1f6feb; border-color: #388bfd; color: #fff; }}
+    .fpanel {{ display: none; max-height: 310px; overflow-y: auto; padding-right: 4px; }}
+    .fpanel.active {{ display: block; }}
+    .film-row {{
+      display: flex; justify-content: space-between; align-items: center; gap: 12px;
+      padding: 8px 6px; border-bottom: 1px solid #1c2536;
+    }}
+    .film-row:last-child {{ border-bottom: none; }}
+    .film-main {{ display: flex; flex-wrap: wrap; align-items: center; gap: 7px; font-size: 13px; }}
+    .film-title {{ font-weight: 600; color: #f1f5f9; }}
+    .film-yr {{ color: #8b9bb4; font-size: 12px; }}
+    .role-tag {{ padding: 2px 7px; border-radius: 5px; font-size: 11px; font-weight: 600; }}
+    .role-actor {{ background: rgba(56,189,248,0.15); color: #7dd3fc; }}
+    .role-director {{ background: rgba(167,139,250,0.16); color: #c4b5fd; }}
+    .role-producer {{ background: rgba(52,211,153,0.15); color: #6ee7b7; }}
+    .role-writer {{ background: rgba(251,146,60,0.16); color: #fdba74; }}
+    .role-other {{ background: #212c40; color: #cbd5e1; }}
+    .char {{ color: #94a3b8; font-style: italic; font-size: 12.5px; }}
+    .rat {{ color: #facc15; font-weight: 700; font-size: 12px; }}
+    .eps {{ color: #94a3b8; font-size: 11.5px; background: #1a2335; padding: 1px 6px; border-radius: 4px; }}
+    .row-links {{ display: flex; gap: 6px; flex-shrink: 0; }}
+    .mini-lnk {{
+      font-size: 11px; font-weight: 600; text-decoration: none; padding: 3px 8px;
+      border-radius: 5px; border: 1px solid transparent;
+    }}
+    .mini-lnk.imdb {{ background: rgba(245,197,24,0.14); color: #f5c518; border-color: rgba(245,197,24,0.3); }}
+    .mini-lnk.tmdb {{ background: rgba(88,166,255,0.14); color: #79c0ff; border-color: rgba(88,166,255,0.3); }}
+    .mini-lnk:hover {{ filter: brightness(1.25); }}
+    .film-empty {{ color: var(--muted); font-size: 12.5px; padding: 10px 4px; }}
     .empty {{ color: var(--muted); padding: 24px; text-align: center; background: var(--panel); border-radius: 10px; }}
   </style>
 </head>
@@ -334,6 +421,16 @@ def generate_html_report(
       const v = e.target.value.trim().toLowerCase();
       document.querySelectorAll('.card').forEach(c => {{
         c.style.display = (!v || (c.dataset.search || '').includes(v)) ? '' : 'none';
+      }});
+    }});
+    document.querySelectorAll('.ftab').forEach(btn => {{
+      btn.addEventListener('click', () => {{
+        const wrap = btn.closest('.film-box');
+        wrap.querySelectorAll('.ftab').forEach(b => b.classList.remove('active'));
+        wrap.querySelectorAll('.fpanel').forEach(p => p.classList.remove('active'));
+        btn.classList.add('active');
+        const target = document.getElementById(btn.dataset.tab);
+        if (target) target.classList.add('active');
       }});
     }});
   </script>
