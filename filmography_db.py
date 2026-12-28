@@ -227,15 +227,27 @@ class FilmographyDB:
     def _save_yt_cache(self) -> None:
         self._save_json_cache(self._yt_cache_path, self._yt_cache)
 
-    def get_person_socials(self, tmdb_person_id: int) -> list[dict[str, str]]:
-        """Fetches verified official social media profiles (Instagram, Facebook, YouTube, X, TikTok, Website, Wikidata) via TMDB."""
-        key = str(int(tmdb_person_id))
+    def get_person_socials(self, tmdb_person_id: int, imdb_id: str | None = None) -> list[dict[str, str]]:
+        """
+        Fetches verified official Wikipedia + global social media profiles for actors from ANY country
+        by combining TMDB `/person/{id}?append_to_response=external_ids` with Wikidata `Special:EntityData`.
+        """
+        key = f"v2:{int(tmdb_person_id)}"
         with self._yt_lock:
             cached = self._social_cache.get(key)
             if isinstance(cached, list):
                 return cached
 
-        socials: list[dict[str, str]] = []
+        found: dict[str, dict[str, str]] = {}
+
+        def _add(platform: str, label: str, handle: str, url: str) -> None:
+            if platform not in found and url:
+                found[platform] = {"platform": platform, "label": label, "handle": handle, "url": url}
+
+        wd_id = ""
+        resolved_imdb = str(imdb_id or "").strip()
+
+        # 1. TMDB external_ids + homepage
         if TMDB_API_KEY:
             try:
                 r = requests.get(
@@ -247,41 +259,174 @@ class FilmographyDB:
                 if r.status_code == 200:
                     data = r.json()
                     ext = data.get("external_ids") or {}
+                    wd_id = str(ext.get("wikidata_id") or "").strip()
+                    if not resolved_imdb and ext.get("imdb_id"):
+                        resolved_imdb = str(ext["imdb_id"]).strip()
 
                     ig = str(ext.get("instagram_id") or "").strip().lstrip("@")
                     if ig:
-                        socials.append({"platform": "instagram", "label": "Instagram", "handle": f"@{ig}", "url": f"https://www.instagram.com/{ig}/"})
+                        _add("instagram", "Instagram", f"@{ig}", f"https://www.instagram.com/{ig}/")
 
                     fb = str(ext.get("facebook_id") or "").strip().lstrip("/")
                     if fb:
-                        socials.append({"platform": "facebook", "label": "Facebook", "handle": fb, "url": f"https://www.facebook.com/{fb}"})
+                        _add("facebook", "Facebook", fb, f"https://www.facebook.com/{fb}")
 
                     yt = str(ext.get("youtube_id") or "").strip().lstrip("@")
                     if yt:
                         yt_url = f"https://www.youtube.com/channel/{yt}" if yt.startswith("UC") else f"https://www.youtube.com/@{yt}"
-                        socials.append({"platform": "youtube", "label": "YouTube", "handle": f"@{yt}" if not yt.startswith("UC") else "Channel", "url": yt_url})
+                        _add("youtube", "YouTube", f"@{yt}" if not yt.startswith("UC") else "Channel", yt_url)
 
                     tw = str(ext.get("twitter_id") or "").strip().lstrip("@")
                     if tw:
-                        socials.append({"platform": "twitter", "label": "X / Twitter", "handle": f"@{tw}", "url": f"https://x.com/{tw}"})
+                        _add("twitter", "X / Twitter", f"@{tw}", f"https://x.com/{tw}")
 
                     tt = str(ext.get("tiktok_id") or "").strip().lstrip("@")
                     if tt:
-                        socials.append({"platform": "tiktok", "label": "TikTok", "handle": f"@{tt}", "url": f"https://www.tiktok.com/@{tt}"})
+                        _add("tiktok", "TikTok", f"@{tt}", f"https://www.tiktok.com/@{tt}")
 
                     hp = str(data.get("homepage") or "").strip()
                     if hp.startswith("http"):
-                        socials.append({"platform": "website", "label": "Website", "handle": "Official Site", "url": hp})
-
-                    wd = str(ext.get("wikidata_id") or "").strip()
-                    if wd:
-                        socials.append({"platform": "wikidata", "label": "Wikidata", "handle": wd, "url": f"https://www.wikidata.org/wiki/{wd}"})
-
-                    with self._yt_lock:
-                        self._social_cache[key] = socials
-                        self._save_json_cache(self._social_cache_path, self._social_cache)
+                        _add("website", "Website", "Official Site", hp)
             except Exception:
                 pass
+
+        # 2. If TMDB lacked wikidata_id, resolve Wikidata Q-ID via IMDb ID (P345)
+        wd_headers = {"User-Agent": "donkabonka/1.0 (https://github.com/srtfile/donkabonka)"}
+        if not wd_id and resolved_imdb.startswith("nm"):
+            try:
+                sr = requests.get(
+                    "https://www.wikidata.org/w/api.php",
+                    params={
+                        "action": "query",
+                        "list": "search",
+                        "srsearch": f"haswbstatement:P345={resolved_imdb}",
+                        "srlimit": 1,
+                        "format": "json",
+                    },
+                    headers=wd_headers,
+                    timeout=5,
+                )
+                if sr.status_code == 200:
+                    hits = ((sr.json().get("query") or {}).get("search")) or []
+                    if hits and str(hits[0].get("title", "")).startswith("Q"):
+                        wd_id = str(hits[0]["title"])
+            except Exception:
+                pass
+
+        # 3. Wikidata EntityData: Wikipedia link (English or native language) + all global social platforms
+        if wd_id:
+            try:
+                wr = requests.get(
+                    f"https://www.wikidata.org/wiki/Special:EntityData/{wd_id}.json",
+                    headers=wd_headers,
+                    timeout=6,
+                )
+                if wr.status_code == 200:
+                    ent = (wr.json().get("entities") or {}).get(wd_id) or {}
+                    sitelinks = ent.get("sitelinks") or {}
+
+                    # Wikipedia (prefer enwiki, else any native-language *wiki sitelink)
+                    wiki_entry = sitelinks.get("enwiki")
+                    wiki_lang = "EN"
+                    if not wiki_entry:
+                        for sk, sv in sitelinks.items():
+                            if sk.endswith("wiki") and not sk.startswith("commons") and not sk.startswith("meta"):
+                                wiki_entry = sv
+                                wiki_lang = sk[:-4].upper()
+                                break
+                    if isinstance(wiki_entry, dict):
+                        w_title = str(wiki_entry.get("title") or "")
+                        w_url = str(wiki_entry.get("url") or "")
+                        if not w_url and w_title:
+                            lang_code = wiki_lang.lower()
+                            w_url = f"https://{lang_code}.wikipedia.org/wiki/{quote_plus(w_title.replace(' ', '_'))}"
+                        if w_url:
+                            lbl = "Wikipedia" if wiki_lang == "EN" else f"Wikipedia ({wiki_lang})"
+                            _add("wikipedia", lbl, w_title or "Article", w_url)
+
+                    claims = ent.get("claims") or {}
+
+                    def _claim_val(prop: str) -> str:
+                        arr = claims.get(prop) or []
+                        for c in arr:
+                            v = c.get("mainsnak", {}).get("datavalue", {}).get("value")
+                            if isinstance(v, str) and v.strip():
+                                return v.strip()
+                        return ""
+
+                    ig_w = _claim_val("P2003").lstrip("@")
+                    if ig_w:
+                        _add("instagram", "Instagram", f"@{ig_w}", f"https://www.instagram.com/{ig_w}/")
+
+                    fb_w = _claim_val("P2013").lstrip("/")
+                    if fb_w:
+                        _add("facebook", "Facebook", fb_w, f"https://www.facebook.com/{fb_w}")
+
+                    yt_w = _claim_val("P2397")
+                    if yt_w:
+                        yt_u = f"https://www.youtube.com/channel/{yt_w}" if yt_w.startswith("UC") else f"https://www.youtube.com/@{yt_w.lstrip('@')}"
+                        _add("youtube", "YouTube", "Channel" if yt_w.startswith("UC") else f"@{yt_w.lstrip('@')}", yt_u)
+
+                    tw_w = _claim_val("P2002").lstrip("@")
+                    if tw_w:
+                        _add("twitter", "X / Twitter", f"@{tw_w}", f"https://x.com/{tw_w}")
+
+                    tt_w = _claim_val("P7085").lstrip("@")
+                    if tt_w:
+                        _add("tiktok", "TikTok", f"@{tt_w}", f"https://www.tiktok.com/@{tt_w}")
+
+                    th_w = _claim_val("P11892").lstrip("@")
+                    if th_w:
+                        _add("threads", "Threads", f"@{th_w}", f"https://www.threads.net/@{th_w}")
+
+                    wb_w = _claim_val("P3579")
+                    if wb_w:
+                        wb_u = f"https://weibo.com/u/{wb_w}" if wb_w.isdigit() else f"https://weibo.com/{wb_w}"
+                        _add("weibo", "Weibo", wb_w, wb_u)
+
+                    vk_w = _claim_val("P3185")
+                    if vk_w:
+                        _add("vk", "VK", vk_w, f"https://vk.com/{vk_w}")
+
+                    tg_w = _claim_val("P3789").lstrip("@")
+                    if tg_w:
+                        _add("telegram", "Telegram", f"@{tg_w}", f"https://t.me/{tg_w}")
+
+                    sc_w = _claim_val("P2984").lstrip("@")
+                    if sc_w:
+                        _add("snapchat", "Snapchat", f"@{sc_w}", f"https://www.snapchat.com/add/{sc_w}")
+
+                    bs_w = _claim_val("P12361").lstrip("@")
+                    if bs_w:
+                        _add("bluesky", "Bluesky", f"@{bs_w}", f"https://bsky.app/profile/{bs_w}")
+
+                    li_w = _claim_val("P2035")
+                    if li_w:
+                        _add("linkedin", "LinkedIn", li_w, f"https://www.linkedin.com/in/{li_w}")
+
+                    sp_w = _claim_val("P1902")
+                    if sp_w:
+                        _add("spotify", "Spotify", "Artist", f"https://open.spotify.com/artist/{sp_w}")
+
+                    web_w = _claim_val("P856")
+                    if web_w.startswith("http"):
+                        _add("website", "Website", "Official Site", web_w)
+
+                    _add("wikidata", "Wikidata", wd_id, f"https://www.wikidata.org/wiki/{wd_id}")
+            except Exception:
+                _add("wikidata", "Wikidata", wd_id, f"https://www.wikidata.org/wiki/{wd_id}")
+
+        # Order cleanly: Wikipedia first, then major socials, regional socials, Website, Wikidata
+        order = [
+            "wikipedia", "instagram", "facebook", "youtube", "twitter", "tiktok",
+            "threads", "weibo", "vk", "telegram", "snapchat", "bluesky",
+            "linkedin", "spotify", "website", "wikidata",
+        ]
+        socials = [found[p] for p in order if p in found]
+        if socials:
+            with self._yt_lock:
+                self._social_cache[key] = socials
+                self._save_json_cache(self._social_cache_path, self._social_cache)
         return socials
 
     def _conn(self) -> sqlite3.Connection | None:
@@ -361,9 +506,10 @@ class FilmographyDB:
             return None
         try:
             prow = conn.execute(
-                "SELECT birthday, birth_year, death_year FROM persons WHERE tmdb_person_id = ?",
+                "SELECT nconst, birthday, birth_year, death_year FROM persons WHERE tmdb_person_id = ?",
                 (int(tmdb_person_id),),
             ).fetchone()
+            person_nconst = str(prow["nconst"] or "").strip() if prow else ""
             person_info = compute_age_info(
                 birthday=prow["birthday"] if prow else None,
                 birth_year=prow["birth_year"] if prow else None,
@@ -521,7 +667,7 @@ class FilmographyDB:
             if summary["total_all_credits"] == 0 and not movies and not tv_shows and not other and not person_info["display"]:
                 return None
 
-            socials = self.get_person_socials(tmdb_person_id) if resolve_youtube else []
+            socials = self.get_person_socials(tmdb_person_id, imdb_id=person_nconst) if resolve_youtube else []
 
             return {
                 "person_info": person_info,

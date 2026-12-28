@@ -158,8 +158,10 @@ def generate_html_report(
             socials = (film.get("socials") if isinstance(film, dict) else None) or []
             if socials:
                 s_icons = {
-                    "instagram": "📷", "facebook": "📘", "youtube": "▶",
-                    "twitter": "𝕏", "tiktok": "🎵", "website": "🌐", "wikidata": "📚",
+                    "wikipedia": "📖", "instagram": "📷", "facebook": "📘", "youtube": "▶",
+                    "twitter": "𝕏", "tiktok": "🎵", "threads": "🧵", "weibo": "🌐",
+                    "vk": "💬", "telegram": "✈", "snapchat": "👻", "bluesky": "🦋",
+                    "linkedin": "💼", "spotify": "🎧", "website": "🌐", "wikidata": "📚",
                 }
                 s_pills = []
                 for soc in socials:
@@ -518,11 +520,20 @@ def generate_html_report(
     }}
     .soc-pill:hover {{ filter: brightness(1.2); transform: translateY(-1px); }}
     .soc-hdl {{ opacity: 0.82; font-weight: 500; }}
+    .soc-wikipedia {{ background: rgba(248,250,252,0.14); border-color: rgba(248,250,252,0.34); color: #f8fafc; }}
     .soc-instagram {{ background: rgba(236,72,153,0.16); border-color: rgba(236,72,153,0.38); color: #f9a8d4; }}
     .soc-facebook  {{ background: rgba(59,130,246,0.18); border-color: rgba(59,130,246,0.40); color: #93c5fd; }}
     .soc-youtube   {{ background: rgba(239,68,68,0.18); border-color: rgba(239,68,68,0.40); color: #fca5a5; }}
     .soc-twitter   {{ background: rgba(148,163,184,0.16); border-color: rgba(148,163,184,0.36); color: #e2e8f0; }}
     .soc-tiktok    {{ background: rgba(45,212,191,0.16); border-color: rgba(45,212,191,0.36); color: #5eead4; }}
+    .soc-threads   {{ background: rgba(192,132,252,0.16); border-color: rgba(192,132,252,0.36); color: #e9d5ff; }}
+    .soc-weibo     {{ background: rgba(251,146,60,0.16); border-color: rgba(251,146,60,0.36); color: #fdba74; }}
+    .soc-vk        {{ background: rgba(56,189,248,0.16); border-color: rgba(56,189,248,0.36); color: #7dd3fc; }}
+    .soc-telegram  {{ background: rgba(56,189,248,0.16); border-color: rgba(56,189,248,0.36); color: #7dd3fc; }}
+    .soc-snapchat  {{ background: rgba(250,204,21,0.16); border-color: rgba(250,204,21,0.36); color: #fde047; }}
+    .soc-bluesky   {{ background: rgba(59,130,246,0.16); border-color: rgba(59,130,246,0.36); color: #93c5fd; }}
+    .soc-linkedin  {{ background: rgba(14,165,233,0.16); border-color: rgba(14,165,233,0.36); color: #7dd3fc; }}
+    .soc-spotify   {{ background: rgba(34,197,94,0.16); border-color: rgba(34,197,94,0.36); color: #86efac; }}
     .soc-website   {{ background: rgba(16,185,129,0.16); border-color: rgba(16,185,129,0.36); color: #6ee7b7; }}
     .soc-wikidata  {{ background: rgba(100,116,139,0.16); border-color: rgba(100,116,139,0.34); color: #cbd5e1; }}
 
