@@ -484,8 +484,11 @@ def generate_html_report(
             )
         likely_section = f"""
         <section class="lt-section">
-          <h2>🎯 Likely Movie / TV Show / Entertainment Source</h2>
-          <div class="lt-list">{"".join(lt_cards)}</div>
+          <label class="prob-toggle">
+            <input id="toggleProb" type="checkbox">
+            <span>🎯 Show Movie / TV Show Probability Report ({len(lt_cards)} candidate{'s' if len(lt_cards) != 1 else ''})</span>
+          </label>
+          <div id="likelyList" class="lt-list" style="display:none;">{"".join(lt_cards)}</div>
         </section>
         """
 
@@ -752,6 +755,14 @@ def generate_html_report(
     .film-empty {{ color: var(--muted); font-size: 12.5px; padding: 10px 4px; }}
     .empty {{ color: var(--muted); padding: 24px; text-align: center; background: var(--panel); border-radius: 10px; }}
     .lt-section {{ margin-bottom: 22px; }}
+    .prob-toggle {{
+      display: inline-flex; align-items: center; gap: 9px; cursor: pointer; user-select: none;
+      background: #132236; border: 1px solid #2b3f5c; color: #93c5fd;
+      padding: 9px 15px; border-radius: 10px; font-size: 13.5px; font-weight: 600;
+      margin-bottom: 12px;
+    }}
+    .prob-toggle:hover {{ border-color: #58a6ff; color: #fff; }}
+    .prob-toggle input {{ width: 16px; height: 16px; accent-color: #3fb950; cursor: pointer; }}
     .lt-list {{ display: flex; flex-direction: column; gap: 12px; }}
     .lt-card {{
       display: flex; gap: 14px; align-items: flex-start; background: var(--panel);
@@ -829,6 +840,13 @@ def generate_html_report(
         openLightbox(img.dataset.full || img.src, img.dataset.cap || img.alt || '');
       }}
     }});
+    const tp = document.getElementById('toggleProb');
+    if (tp) {{
+      tp.addEventListener('change', () => {{
+        const list = document.getElementById('likelyList');
+        if (list) list.style.display = tp.checked ? 'flex' : 'none';
+      }});
+    }}
     document.getElementById('q').addEventListener('input', function(e) {{
       const v = e.target.value.trim().toLowerCase();
       document.querySelectorAll('.card').forEach(c => {{

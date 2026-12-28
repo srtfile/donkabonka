@@ -417,7 +417,14 @@
               </div>
             </div>`;
         }).join("");
-        likelyHtml = `<h2>🎯 Likely Movie / TV Show / Entertainment Source</h2><div class="grid">${ltCards}</div>`;
+        likelyHtml = `
+          <div style="margin:14px 0;">
+            <label style="display:inline-flex;align-items:center;gap:8px;cursor:pointer;background:#132236;border:1px solid #2b3f5c;color:#93c5fd;padding:8px 14px;border-radius:9px;font-size:13px;font-weight:600;user-select:none;">
+              <input id="toggleProb" type="checkbox" onchange="document.getElementById('likelyList').style.display=this.checked?'grid':'none'" style="width:15px;height:15px;accent-color:#3fb950;cursor:pointer;">
+              <span>🎯 Show Movie / TV Show Probability Report (${likelyTitles.slice(0, 5).length} candidates)</span>
+            </label>
+            <div id="likelyList" class="grid" style="display:none;margin-top:12px;">${ltCards}</div>
+          </div>`;
       }
 
       let html = `${likelyHtml}<h2>Matched People (${matched.length})</h2><div class="grid">${
