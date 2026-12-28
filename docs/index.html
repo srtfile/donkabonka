@@ -387,6 +387,26 @@
 
   <script>
     const $ = id => document.getElementById(id);
+    let BACKEND_MODE = false;
+
+    // Auto-detect Render.com server backend (zero GitHub token needed in browser!)
+    (async () => {
+      try {
+        const hr = await fetch("/api/health", { cache: "no-store" });
+        if (hr.ok) {
+          const hd = await hr.json();
+          if (hd && hd.ok && hd.mode === "render_backend") {
+            BACKEND_MODE = true;
+            if (hd.repo) $("ghRepo").value = hd.repo;
+            $("settingsBtn").style.display = "none";
+            $("settingsDrawer").classList.remove("open");
+            $("statusBadge").textContent = hd.token_configured
+              ? "Ready (Render Server) • 578,532 people • Filmography DB Ready"
+              : "Set GH_TOKEN in Render Environment Variables";
+          }
+        }
+      } catch (_) {}
+    })();
 
     // Auto-read private bookmark hash (#token=...) -> save locally -> clean URL bar
     if (location.hash && location.hash.includes("token=")) {
@@ -500,44 +520,60 @@
     async function loadResults(expectedRunId = null) {
       saveSettings();
       const repo = $("ghRepo").value.trim();
-      if (!repo) return setStatus("Please set owner/repo in ⚙ GitHub Token.", "Error");
+      if (!BACKEND_MODE && !repo) return setStatus("Please set owner/repo in ⚙ GitHub Token.", "Error");
 
       try {
         let refSha = "main";
         let meta = {};
-        if (expectedRunId) {
-          setStatus(`Run #${expectedRunId} finished — loading fresh results...`, "Loading...");
-          for (let tries = 0; tries < 14; tries++) {
+        let rows = [];
+        let likelyTitles = [];
+        let effectiveRepo = repo;
+
+        if (BACKEND_MODE) {
+          setStatus(expectedRunId ? `Run #${expectedRunId} finished — loading fresh results...` : "Loading previous results...", "Loading...");
+          const q = expectedRunId ? `?run_id=${encodeURIComponent(expectedRunId)}` : "";
+          const r = await fetch(`/api/results${q}`, { cache: "no-store" });
+          const data = await r.json();
+          if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
+          effectiveRepo = data.repo || repo;
+          refSha = data.ref_sha || "main";
+          meta = data.meta || {};
+          rows = data.rows || [];
+          likelyTitles = data.likely_titles || [];
+        } else {
+          if (expectedRunId) {
+            setStatus(`Run #${expectedRunId} finished — loading fresh results...`, "Loading...");
+            for (let tries = 0; tries < 14; tries++) {
+              try {
+                const cm = await ghFetch(`https://api.github.com/repos/${repo}/commits/main?t=${Date.now()}`);
+                if (cm && cm.sha) {
+                  const m = await fetchRepoJson(repo, "docs/latest/meta.json", cm.sha);
+                  if (m && String(m.run_id) === String(expectedRunId)) {
+                    refSha = cm.sha;
+                    meta = m;
+                    break;
+                  }
+                }
+              } catch (_) {}
+              await new Promise(r => setTimeout(r, 2500));
+            }
+          } else {
+            setStatus("Loading previous published results...", "Loading...");
             try {
               const cm = await ghFetch(`https://api.github.com/repos/${repo}/commits/main?t=${Date.now()}`);
-              if (cm && cm.sha) {
-                const m = await fetchRepoJson(repo, "docs/latest/meta.json", cm.sha);
-                if (m && String(m.run_id) === String(expectedRunId)) {
-                  refSha = cm.sha;
-                  meta = m;
-                  break;
-                }
-              }
+              if (cm && cm.sha) refSha = cm.sha;
             } catch (_) {}
-            await new Promise(r => setTimeout(r, 2500));
+            try { meta = await fetchRepoJson(repo, "docs/latest/meta.json", refSha); } catch (_) {}
           }
-        } else {
-          setStatus("Loading previous published results...", "Loading...");
-          try {
-            const cm = await ghFetch(`https://api.github.com/repos/${repo}/commits/main?t=${Date.now()}`);
-            if (cm && cm.sha) refSha = cm.sha;
-          } catch (_) {}
-          try { meta = await fetchRepoJson(repo, "docs/latest/meta.json", refSha); } catch (_) {}
-        }
 
-        const rows = await fetchRepoJson(repo, "docs/latest/results.json", refSha);
-        let likelyTitles = [];
-        try { likelyTitles = await fetchRepoJson(repo, "docs/latest/likely_titles.json", refSha); } catch (_) {}
+          rows = await fetchRepoJson(repo, "docs/latest/results.json", refSha);
+          try { likelyTitles = await fetchRepoJson(repo, "docs/latest/likely_titles.json", refSha); } catch (_) {}
+        }
 
         if (meta.media_url && !$("mediaUrl").value.trim()) updatePreview(meta.media_url);
         $("fullReportLink").style.display = "inline-flex";
-        $("fullReportLink").href = `./latest/report.html?t=${Date.now()}`;
-        renderResults(rows, repo, meta, likelyTitles, refSha);
+        $("fullReportLink").href = BACKEND_MODE ? `/latest/report.html?sha=${encodeURIComponent(refSha)}` : `./latest/report.html?t=${Date.now()}`;
+        renderResults(rows, effectiveRepo, meta, likelyTitles, refSha);
         setStatus(
           `Completed • <b>${rows.length}</b> result(s)` +
           (meta.run_id ? ` • Run #${esc(meta.run_id)}` : "") +
@@ -809,14 +845,14 @@
       const npzUrl = $("npzUrl").value.trim();
       const peopleUrl = $("peopleUrl").value.trim();
 
-      if (!token) {
+      if (!BACKEND_MODE && !token) {
         $("settingsDrawer").classList.add("open");
         return setStatus("Please enter your GitHub Token in ⚙ GitHub Token once (saved locally in your browser).", "Token Needed");
       }
       if (!mediaUrl) return setStatus("Please paste a Google Drive link, .m3u8, embed URL, MP4, YouTube, or image URL.", "URL Needed");
 
       updatePreview(mediaUrl);
-      $("resultsRoot").innerHTML = `<div class="empty-state">Processing new request on GitHub runner...<br>Fresh results will appear here automatically once finished.</div>`;
+      $("resultsRoot").innerHTML = `<div class="empty-state">Processing new request...<br>Fresh results will appear here automatically once finished.</div>`;
       $("resultsCount").textContent = "Processing...";
       $("filterInput").style.display = "none";
       $("fullReportLink").style.display = "none";
@@ -824,54 +860,85 @@
 
       const startTime = Date.now();
       try {
-        setProgress(5, "5% — Dispatching workflow...");
+        setProgress(5, "5% — Starting recognition job...");
         setStatus(`Starting new recognition job (${scanMode.toUpperCase()} mode)...`, "Starting...");
-        await ghFetch(`https://api.github.com/repos/${repo}/actions/workflows/recognize_media.yml/dispatches`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            ref: "main",
-            inputs: { media_url: mediaUrl, scan_mode: scanMode, max_minutes: maxMinutes, frames, threshold, npz_url: npzUrl, people_url: peopleUrl },
-          }),
-        });
 
-        setProgress(12, "12% — Queued on GitHub runner...");
-        setStatus("Workflow queued — waiting for runner to pick up job...", "Queued");
+        if (BACKEND_MODE) {
+          const dr = await fetch("/api/run", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ media_url: mediaUrl, scan_mode: scanMode, max_minutes: maxMinutes, frames, threshold, npz_url: npzUrl, people_url: peopleUrl }),
+          });
+          const dd = await dr.json();
+          if (!dr.ok) throw new Error(dd.error || `Server error ${dr.status}`);
+        } else {
+          await ghFetch(`https://api.github.com/repos/${repo}/actions/workflows/recognize_media.yml/dispatches`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              ref: "main",
+              inputs: { media_url: mediaUrl, scan_mode: scanMode, max_minutes: maxMinutes, frames, threshold, npz_url: npzUrl, people_url: peopleUrl },
+            }),
+          });
+        }
+
+        setProgress(12, "12% — Queued on cloud runner...");
+        setStatus("Job queued — waiting for runner to pick up...", "Queued");
         let runId = null;
 
         for (let attempt = 0; attempt < 240; attempt++) {
           await new Promise(r => setTimeout(r, 5000));
-          const runs = await ghFetch(`https://api.github.com/repos/${repo}/actions/workflows/recognize_media.yml/runs?per_page=5&t=${Date.now()}`);
-          const list = runs.workflow_runs || [];
-          const run = runId ? list.find(x => x.id === runId) : list.find(x => new Date(x.created_at).getTime() >= startTime - 15000);
-          if (!run) continue;
-          runId = run.id;
           const secs = Math.round((Date.now() - startTime) / 1000);
-
+          let runStatus = "";
+          let runConclusion = "";
+          let runHtmlUrl = "";
           let pct = 15;
-          let stepTxt = run.status;
-          try {
-            const jobsData = await ghFetch(`https://api.github.com/repos/${repo}/actions/runs/${runId}/jobs`);
-            const job = (jobsData.jobs || [])[0];
-            if (job && Array.isArray(job.steps) && job.steps.length > 0) {
-              const doneSteps = job.steps.filter(st => st.status === "completed").length;
-              const curStep = job.steps.find(st => st.status === "in_progress");
-              pct = Math.min(95, Math.max(15, Math.round((doneSteps / job.steps.length) * 100)));
-              if (curStep) stepTxt = curStep.name;
-            }
-          } catch (_) {}
+          let stepTxt = "queued";
 
-          setProgress(run.status === "completed" ? 100 : pct, `${run.status === "completed" ? 100 : pct}% — ${stepTxt} (${secs}s)`);
+          if (BACKEND_MODE) {
+            const sq = runId ? `run_id=${encodeURIComponent(runId)}` : `since_ms=${startTime}`;
+            const sr = await fetch(`/api/status?${sq}&t=${Date.now()}`, { cache: "no-store" });
+            const sd = await sr.json();
+            if (!sd.found) continue;
+            runId = sd.id;
+            runStatus = sd.status;
+            runConclusion = sd.conclusion;
+            runHtmlUrl = sd.html_url || "";
+            pct = sd.pct || 15;
+            stepTxt = sd.step || runStatus;
+          } else {
+            const runs = await ghFetch(`https://api.github.com/repos/${repo}/actions/workflows/recognize_media.yml/runs?per_page=5&t=${Date.now()}`);
+            const list = runs.workflow_runs || [];
+            const run = runId ? list.find(x => x.id === runId) : list.find(x => new Date(x.created_at).getTime() >= startTime - 15000);
+            if (!run) continue;
+            runId = run.id;
+            runStatus = run.status;
+            runConclusion = run.conclusion;
+            runHtmlUrl = run.html_url;
+            stepTxt = runStatus;
+            try {
+              const jobsData = await ghFetch(`https://api.github.com/repos/${repo}/actions/runs/${runId}/jobs`);
+              const job = (jobsData.jobs || [])[0];
+              if (job && Array.isArray(job.steps) && job.steps.length > 0) {
+                const doneSteps = job.steps.filter(st => st.status === "completed").length;
+                const curStep = job.steps.find(st => st.status === "in_progress");
+                pct = Math.min(95, Math.max(15, Math.round((doneSteps / job.steps.length) * 100)));
+                if (curStep) stepTxt = curStep.name;
+              }
+            } catch (_) {}
+          }
+
+          setProgress(runStatus === "completed" ? 100 : pct, `${runStatus === "completed" ? 100 : pct}% — ${stepTxt} (${secs}s)`);
           setStatus(
-            `Run <b>#${run.id}</b>: <b>${esc(run.status)}</b> — ${esc(stepTxt)} (${secs}s) — ` +
-            `<a href="${esc(run.html_url)}" target="_blank">View Live Logs</a>`,
+            `Run <b>#${runId}</b>: <b>${esc(runStatus)}</b> — ${esc(stepTxt)} (${secs}s)` +
+            (runHtmlUrl ? ` — <a href="${esc(runHtmlUrl)}" target="_blank">View Live Logs</a>` : ""),
             `Running (${pct}%)`
           );
 
-          if (run.status === "completed") {
-            if (run.conclusion !== "success") {
-              setProgress(100, `Failed: ${run.conclusion}`);
-              throw new Error(`Workflow finished with conclusion: ${run.conclusion}`);
+          if (runStatus === "completed") {
+            if (runConclusion !== "success") {
+              setProgress(100, `Failed: ${runConclusion}`);
+              throw new Error(`Workflow finished with conclusion: ${runConclusion}`);
             }
             setProgress(100, "100% — Completed! Loading new results...");
             await loadResults(runId);
