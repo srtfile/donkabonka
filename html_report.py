@@ -149,11 +149,33 @@ def generate_html_report(
                 thumbs_html += '<div class="thumb-col"><div class="no-img">No Face</div><span class="thumb-cap">Unmatched</span></div>'
 
         links_html = ""
+        socials_html = ""
         if is_matched:
             if tid is not None:
-                links_html += f'<a class="pill link" href="https://www.themoviedb.org/person/{int(tid)}" target="_blank">TMDB #{int(tid)}</a>'
+                links_html += f'<a class="pill link" href="https://www.themoviedb.org/person/{int(tid)}" target="_blank" rel="noopener">TMDB #{int(tid)}</a>'
             if imdb_id:
-                links_html += f'<a class="pill link imdb" href="https://www.imdb.com/name/{html.escape(str(imdb_id))}/" target="_blank">IMDb {html.escape(str(imdb_id))}</a>'
+                links_html += f'<a class="pill link imdb" href="https://www.imdb.com/name/{html.escape(str(imdb_id))}/" target="_blank" rel="noopener">IMDb {html.escape(str(imdb_id))}</a>'
+            socials = (film.get("socials") if isinstance(film, dict) else None) or []
+            if socials:
+                s_icons = {
+                    "instagram": "📷", "facebook": "📘", "youtube": "▶",
+                    "twitter": "𝕏", "tiktok": "🎵", "website": "🌐", "wikidata": "📚",
+                }
+                s_pills = []
+                for soc in socials:
+                    plat = str(soc.get("platform") or "website")
+                    lbl = html.escape(str(soc.get("label") or plat.title()))
+                    hdl = html.escape(str(soc.get("handle") or ""))
+                    url = html.escape(str(soc.get("url") or ""))
+                    if not url:
+                        continue
+                    ico = s_icons.get(plat, "🔗")
+                    s_pills.append(
+                        f'<a class="soc-pill soc-{html.escape(plat)}" href="{url}" target="_blank" rel="noopener">'
+                        f'{ico} {lbl}' + (f' <span class="soc-hdl">{hdl}</span>' if hdl and hdl != lbl else '') + '</a>'
+                    )
+                if s_pills:
+                    socials_html = f'<div class="socials-row">{"".join(s_pills)}</div>'
 
         meta_bits: list[str] = []
         if is_matched:
@@ -383,6 +405,7 @@ def generate_html_report(
             f'      <div class="card-head"><span class="rank">{badge_prefix}</span><h3>{name}</h3></div>'
             f"      {bar_html}"
             f'      <div class="pills">{"".join(meta_bits)}{links_html}</div>'
+            f"      {socials_html}"
             f"    </div>"
             f"  </div>"
             f"  {film_html}"
@@ -487,6 +510,21 @@ def generate_html_report(
     .pill.link {{ background: rgba(88,166,255,0.14); border-color: rgba(88,166,255,0.35); color: #79c0ff; font-weight: 600; }}
     .pill.link.imdb {{ background: rgba(245,197,24,0.14); border-color: rgba(245,197,24,0.35); color: #f5c518; }}
     .pill.link:hover {{ filter: brightness(1.2); }}
+    .socials-row {{ display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }}
+    .soc-pill {{
+      display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px;
+      border-radius: 999px; font-size: 11.5px; font-weight: 600; text-decoration: none;
+      border: 1px solid transparent; transition: filter 0.15s ease, transform 0.15s ease;
+    }}
+    .soc-pill:hover {{ filter: brightness(1.2); transform: translateY(-1px); }}
+    .soc-hdl {{ opacity: 0.82; font-weight: 500; }}
+    .soc-instagram {{ background: rgba(236,72,153,0.16); border-color: rgba(236,72,153,0.38); color: #f9a8d4; }}
+    .soc-facebook  {{ background: rgba(59,130,246,0.18); border-color: rgba(59,130,246,0.40); color: #93c5fd; }}
+    .soc-youtube   {{ background: rgba(239,68,68,0.18); border-color: rgba(239,68,68,0.40); color: #fca5a5; }}
+    .soc-twitter   {{ background: rgba(148,163,184,0.16); border-color: rgba(148,163,184,0.36); color: #e2e8f0; }}
+    .soc-tiktok    {{ background: rgba(45,212,191,0.16); border-color: rgba(45,212,191,0.36); color: #5eead4; }}
+    .soc-website   {{ background: rgba(16,185,129,0.16); border-color: rgba(16,185,129,0.36); color: #6ee7b7; }}
+    .soc-wikidata  {{ background: rgba(100,116,139,0.16); border-color: rgba(100,116,139,0.34); color: #cbd5e1; }}
 
     .contrib-grid {{
       display: grid; grid-template-columns: repeat(4, minmax(120px, 1fr)); gap: 10px;

@@ -195,27 +195,94 @@ class FilmographyDB:
         self._yt_lock = threading.Lock()
         self._yt_cache_path = self.db_path.parent / "youtube_cache.json"
         self._yt_cache: dict[str, list[str]] = self._load_yt_cache()
+        self._social_cache_path = self.db_path.parent / "social_cache.json"
+        self._social_cache: dict[str, list[dict[str, str]]] = self._load_json_cache(self._social_cache_path)
         self.available = self.db_path.exists() and self.db_path.stat().st_size > 0
         if self.available:
             log.info("Linked filmography database: %s (%.1f MB)", self.db_path.name, self.db_path.stat().st_size / 1048576)
 
-    def _load_yt_cache(self) -> dict[str, list[str]]:
+    @staticmethod
+    def _load_json_cache(path: Path) -> dict[str, Any]:
         try:
-            if self._yt_cache_path.exists():
-                data = json.loads(self._yt_cache_path.read_text(encoding="utf-8"))
+            if path.exists():
+                data = json.loads(path.read_text(encoding="utf-8"))
                 if isinstance(data, dict):
                     return data
         except Exception:
             pass
         return {}
 
-    def _save_yt_cache(self) -> None:
+    @staticmethod
+    def _save_json_cache(path: Path, data: dict[str, Any]) -> None:
         try:
-            tmp = self._yt_cache_path.with_suffix(".tmp")
-            tmp.write_text(json.dumps(self._yt_cache, ensure_ascii=False), encoding="utf-8")
-            tmp.replace(self._yt_cache_path)
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+            tmp.replace(path)
         except Exception:
             pass
+
+    def _load_yt_cache(self) -> dict[str, list[str]]:
+        return self._load_json_cache(self._yt_cache_path)
+
+    def _save_yt_cache(self) -> None:
+        self._save_json_cache(self._yt_cache_path, self._yt_cache)
+
+    def get_person_socials(self, tmdb_person_id: int) -> list[dict[str, str]]:
+        """Fetches verified official social media profiles (Instagram, Facebook, YouTube, X, TikTok, Website, Wikidata) via TMDB."""
+        key = str(int(tmdb_person_id))
+        with self._yt_lock:
+            cached = self._social_cache.get(key)
+            if isinstance(cached, list):
+                return cached
+
+        socials: list[dict[str, str]] = []
+        if TMDB_API_KEY:
+            try:
+                r = requests.get(
+                    f"https://api.themoviedb.org/3/person/{int(tmdb_person_id)}",
+                    params={"api_key": TMDB_API_KEY, "append_to_response": "external_ids"},
+                    headers={"User-Agent": _UA},
+                    timeout=5,
+                )
+                if r.status_code == 200:
+                    data = r.json()
+                    ext = data.get("external_ids") or {}
+
+                    ig = str(ext.get("instagram_id") or "").strip().lstrip("@")
+                    if ig:
+                        socials.append({"platform": "instagram", "label": "Instagram", "handle": f"@{ig}", "url": f"https://www.instagram.com/{ig}/"})
+
+                    fb = str(ext.get("facebook_id") or "").strip().lstrip("/")
+                    if fb:
+                        socials.append({"platform": "facebook", "label": "Facebook", "handle": fb, "url": f"https://www.facebook.com/{fb}"})
+
+                    yt = str(ext.get("youtube_id") or "").strip().lstrip("@")
+                    if yt:
+                        yt_url = f"https://www.youtube.com/channel/{yt}" if yt.startswith("UC") else f"https://www.youtube.com/@{yt}"
+                        socials.append({"platform": "youtube", "label": "YouTube", "handle": f"@{yt}" if not yt.startswith("UC") else "Channel", "url": yt_url})
+
+                    tw = str(ext.get("twitter_id") or "").strip().lstrip("@")
+                    if tw:
+                        socials.append({"platform": "twitter", "label": "X / Twitter", "handle": f"@{tw}", "url": f"https://x.com/{tw}"})
+
+                    tt = str(ext.get("tiktok_id") or "").strip().lstrip("@")
+                    if tt:
+                        socials.append({"platform": "tiktok", "label": "TikTok", "handle": f"@{tt}", "url": f"https://www.tiktok.com/@{tt}"})
+
+                    hp = str(data.get("homepage") or "").strip()
+                    if hp.startswith("http"):
+                        socials.append({"platform": "website", "label": "Website", "handle": "Official Site", "url": hp})
+
+                    wd = str(ext.get("wikidata_id") or "").strip()
+                    if wd:
+                        socials.append({"platform": "wikidata", "label": "Wikidata", "handle": wd, "url": f"https://www.wikidata.org/wiki/{wd}"})
+
+                    with self._yt_lock:
+                        self._social_cache[key] = socials
+                        self._save_json_cache(self._social_cache_path, self._social_cache)
+            except Exception:
+                pass
+        return socials
 
     def _conn(self) -> sqlite3.Connection | None:
         if not self.available:
@@ -454,8 +521,11 @@ class FilmographyDB:
             if summary["total_all_credits"] == 0 and not movies and not tv_shows and not other and not person_info["display"]:
                 return None
 
+            socials = self.get_person_socials(tmdb_person_id) if resolve_youtube else []
+
             return {
                 "person_info": person_info,
+                "socials": socials,
                 "summary": summary,
                 "top_5_movies": top_5_movies,
                 "movies": movies,

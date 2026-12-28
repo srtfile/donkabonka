@@ -290,6 +290,12 @@
           if (r.country && r.country !== "Unknown") pills.push(`<span class="pill">${esc(r.country)}</span>`);
           if (r.tmdb_id) pills.push(`<a class="pill link" href="https://www.themoviedb.org/person/${r.tmdb_id}" target="_blank">TMDB #${r.tmdb_id}</a>`);
           if (r.imdb_id) pills.push(`<a class="pill link imdb" href="https://www.imdb.com/name/${esc(r.imdb_id)}/" target="_blank">IMDb ${esc(r.imdb_id)}</a>`);
+          const socials = (r.filmography && Array.isArray(r.filmography.socials)) ? r.filmography.socials : [];
+          for (const sc of socials) {
+            if (sc && sc.url) {
+              pills.push(`<a class="pill link" href="${esc(sc.url)}" target="_blank" rel="noopener">${esc(sc.label || sc.platform || "Social")}</a>`);
+            }
+          }
         } else {
           pills.push(`<span class="pill low">Closest DB: ${esc(r.closest_name || "None")} (${sim.toFixed(3)})</span>`);
         }
