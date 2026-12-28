@@ -282,8 +282,10 @@
         }
 
         const pills = [];
+        const pInfo = (r.filmography && r.filmography.person_info) ? r.filmography.person_info : {};
         if (isMatched) {
           pills.push(`<span class="pill ${barCls}">${pct}% (${sim.toFixed(3)})</span>`);
+          if (pInfo.display) pills.push(`<span class="pill" style="background:rgba(167,139,250,0.16);color:#d8b4fe;font-weight:600;">🎂 ${esc(pInfo.display)}</span>`);
           if (r.profession) pills.push(`<span class="pill">${esc(r.profession)}</span>`);
           if (r.country && r.country !== "Unknown") pills.push(`<span class="pill">${esc(r.country)}</span>`);
           if (r.tmdb_id) pills.push(`<a class="pill link" href="https://www.themoviedb.org/person/${r.tmdb_id}" target="_blank">TMDB #${r.tmdb_id}</a>`);
@@ -299,9 +301,10 @@
         let filmHtml = "";
         if (isMatched && r.filmography && typeof r.filmography === "object") {
           const s = r.filmography.summary || {};
-          const movies = r.filmography.movies || [];
-          const tvShows = r.filmography.tv_shows || [];
-          const other = r.filmography.other || [];
+          const byLatest = (a, b) => (Number(b.year || 0) - Number(a.year || 0)) || (Number(b.imdb_rating || 0) - Number(a.imdb_rating || 0));
+          const movies = [...(r.filmography.movies || [])].sort(byLatest);
+          const tvShows = [...(r.filmography.tv_shows || [])].sort(byLatest);
+          const other = [...(r.filmography.other || [])].sort(byLatest);
 
           const contribHtml = `
             <div class="contrib-bar">
@@ -311,24 +314,36 @@
               <span>⭐ Total Credits: <b>${s.total_all_credits ?? 0}</b></span>
             </div>`;
 
-          function renderList(title, items) {
+          function renderList(title, items, icon) {
             if (!items.length) return "";
             const lis = items.map(it => {
-              const t = esc(it.title || "Unknown");
-              const yr = esc(it.year || "????");
-              const role = esc(it.role || "cast");
+              const tRaw = String(it.title || "Unknown");
+              const t = esc(tRaw);
+              const yr = esc(it.year || "—");
+              const role = esc(String(it.role || "cast").replace(/_/g, " "));
               const ch = it.character ? ` <span class="char">as "${esc(it.character)}"</span>` : "";
               const eps = it.episodes ? ` <span class="eps">(${it.episodes} ep)</span>` : "";
               const rat = it.imdb_rating ? ` <span class="rat">★ ${it.imdb_rating}</span>` : "";
-              const lnk = it.imdb_url || it.tmdb_url || "";
-              const tEl = lnk ? `<a href="${esc(lnk)}" target="_blank">${t}</a>` : t;
-              return `<li><b>${tEl}</b> (${yr}) — <span class="role-tag">${role}</span>${ch}${eps}${rat}</li>`;
+              const poster = it.poster_url ? String(it.poster_url).replace("/t/p/w500/", "/t/p/w185/") : "";
+              const posterEl = poster
+                ? `<img src="${esc(poster)}" loading="lazy" style="width:38px;height:56px;object-fit:cover;border-radius:5px;border:1px solid #30363d;flex-shrink:0;">`
+                : `<div style="width:38px;height:56px;border-radius:5px;background:#161b22;border:1px solid #30363d;display:flex;align-items:center;justify-content:center;flex-shrink:0;font-size:15px;">${icon}</div>`;
+              const qBase = encodeURIComponent(`${tRaw} ${it.year || ""}`.trim());
+              const ytTr = it.youtube_trailer_url || `https://www.youtube.com/results?search_query=${qBase}+official+trailer`;
+              const ytOff = it.youtube_official_url || `https://www.youtube.com/results?search_query=${qBase}+official`;
+              const links = [
+                `<a href="${esc(ytTr)}" target="_blank" style="color:#fca5a5;margin-right:8px;">▶ Official Trailer</a>`,
+                `<a href="${esc(ytOff)}" target="_blank" style="color:#f87171;margin-right:8px;">▶ Official YouTube</a>`,
+              ];
+              if (it.imdb_url) links.push(`<a href="${esc(it.imdb_url)}" target="_blank" style="color:#f5c518;margin-right:8px;">IMDb</a>`);
+              if (it.tmdb_url) links.push(`<a href="${esc(it.tmdb_url)}" target="_blank" style="color:#79c0ff;">TMDB</a>`);
+              return `<li style="display:flex;gap:10px;align-items:center;list-style:none;padding:6px 0;border-bottom:1px solid #21262d;">${posterEl}<div><div><b>${t}</b> (${yr}) — <span class="role-tag">${role}</span>${ch}${eps}${rat}</div><div style="margin-top:3px;font-size:11px;">${links.join("")}</div></div></li>`;
             }).join("");
-            return `<div class="film-sec"><h4>${title} (${items.length})</h4><ul>${lis}</ul></div>`;
+            return `<div class="film-sec"><h4>${title} (${items.length})</h4><ul style="padding-left:0;">${lis}</ul></div>`;
           }
 
-          const lists = renderList("Movies", movies) + renderList("TV Shows", tvShows) + renderList("Other Works (Shorts / Video / Specials)", other);
-          const details = lists ? `<details class="film-details"><summary>View Filmography &amp; Roles (${movies.length} Movies • ${tvShows.length} TV • ${other.length} Other)</summary>${lists}</details>` : "";
+          const lists = renderList("Movies", movies, "🎬") + renderList("TV Shows", tvShows, "📺") + renderList("Other Works (Shorts / Video / Specials)", other, "🎞");
+          const details = lists ? `<details class="film-details"><summary>View Filmography &amp; Roles (Latest Year First — ${movies.length} Movies • ${tvShows.length} TV • ${other.length} Other)</summary>${lists}</details>` : "";
           filmHtml = contribHtml + details;
         }
 

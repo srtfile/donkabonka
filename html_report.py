@@ -1,6 +1,10 @@
 """
 html_report.py — Generates a sleek, self-contained dark-themed .html webpage for face match results
-and full career filmography (Movies, TV Shows, Other works, roles, characters, ratings & links).
+and full career filmography:
+  - Person Date of Birth & Current Age
+  - Latest-year-first Movies, TV Shows, and Other works
+  - Poster thumbnails for each Movie / TV Show / Other title
+  - Official YouTube Trailer + Official YouTube links + IMDb & TMDB links
 """
 
 from __future__ import annotations
@@ -11,6 +15,8 @@ import html
 import os
 from pathlib import Path
 from typing import Any
+
+from filmography_db import compute_age_info, make_youtube_links
 
 
 def _to_data_uri(raw: bytes | None) -> str:
@@ -44,6 +50,12 @@ def _role_class(role: str) -> str:
     return "role-other"
 
 
+def _fast_poster_url(url: str) -> str:
+    if not url:
+        return ""
+    return url.replace("/t/p/w500/", "/t/p/w185/")
+
+
 def generate_html_report(
     hits: list[dict[str, Any]],
     source: str,
@@ -72,6 +84,12 @@ def generate_html_report(
             ts_str = ", ".join(str(x) for x in ts_val[:6])
         else:
             ts_str = str(ts_val or "")
+
+        film = h.get("filmography")
+        p_info = (film.get("person_info") if isinstance(film, dict) else None) or {}
+        if not p_info.get("display") and h.get("birthday"):
+            p_info = compute_age_info(birthday=str(h["birthday"]))
+        age_display = str(p_info.get("display") or "")
 
         input_src = _to_data_uri(h.get("face_crop_jpg"))
         db_src = _file_to_data_uri(h.get("local_photo")) or str(h.get("profile_url") or h.get("db_photo") or "")
@@ -123,12 +141,12 @@ def generate_html_report(
                 meta_bits.append('<span class="pill high">Indexed in .npz</span>')
             else:
                 meta_bits.append(f'<span class="pill {bar_cls}">{tier} • {pct}% ({sim:.3f})</span>')
+            if age_display:
+                meta_bits.append(f'<span class="pill age">🎂 {html.escape(age_display)}</span>')
             if prof:
                 meta_bits.append(f'<span class="pill">{prof}</span>')
             if country and country != "Unknown":
                 meta_bits.append(f'<span class="pill">{country}</span>')
-            if h.get("birthday"):
-                meta_bits.append(f'<span class="pill">Born {html.escape(str(h["birthday"]))}</span>')
         else:
             closest = html.escape(str(h.get("closest_name") or "None"))
             meta_bits.append(f'<span class="pill low">Closest DB: {closest} ({sim:.3f})</span>')
@@ -144,14 +162,25 @@ def generate_html_report(
             else ""
         )
 
-        # Render styled contribution stat cards + interactive tabbed Movies / TV Shows / Other filmography
+        # Render styled contribution stat cards + latest-year-first tabbed Movies / TV Shows / Other with posters & YouTube links
         film_html = ""
-        film = h.get("filmography")
         if is_matched and isinstance(film, dict):
             s = film.get("summary") or {}
-            movies = film.get("movies") or []
-            tv_shows = film.get("tv_shows") or []
-            other = film.get("other") or []
+            movies = sorted(
+                film.get("movies") or [],
+                key=lambda x: (int(x.get("year") or 0), float(x.get("imdb_rating") or 0.0)),
+                reverse=True,
+            )
+            tv_shows = sorted(
+                film.get("tv_shows") or [],
+                key=lambda x: (int(x.get("year") or 0), float(x.get("imdb_rating") or 0.0)),
+                reverse=True,
+            )
+            other = sorted(
+                film.get("other") or [],
+                key=lambda x: (int(x.get("year") or 0), float(x.get("imdb_rating") or 0.0)),
+                reverse=True,
+            )
 
             contrib_html = (
                 '<div class="contrib-grid">'
@@ -162,12 +191,13 @@ def generate_html_report(
                 "</div>"
             )
 
-            def _render_rows(items: list[dict[str, Any]], empty_msg: str) -> str:
+            def _render_rows(items: list[dict[str, Any]], empty_msg: str, icon: str, media_hint: str) -> str:
                 if not items:
                     return f'<div class="film-empty">{html.escape(empty_msg)}</div>'
                 rows = []
                 for it in items:
-                    t = html.escape(str(it.get("title") or "Unknown"))
+                    t_raw = str(it.get("title") or "Unknown")
+                    t = html.escape(t_raw)
                     yr = str(it.get("year") or "")
                     eyr = str(it.get("end_year") or "")
                     yr_s = f"{yr}–{eyr}" if (yr and eyr and eyr != yr) else (yr or "—")
@@ -179,22 +209,38 @@ def generate_html_report(
                     rat = f'<span class="rat">★ {float(it["imdb_rating"]):.1f}</span>' if it.get("imdb_rating") is not None else ""
                     eps = f'<span class="eps">{int(it["episodes"])} ep</span>' if it.get("episodes") else ""
 
-                    ext_links = []
+                    poster = _fast_poster_url(str(it.get("poster_url") or ""))
+                    if poster:
+                        poster_el = f'<img class="title-poster" src="{html.escape(poster)}" alt="{t}" loading="lazy">'
+                    else:
+                        poster_el = f'<div class="title-poster-ph">{icon}</div>'
+
+                    yt_tr = str(it.get("youtube_trailer_url") or "")
+                    yt_off = str(it.get("youtube_official_url") or "")
+                    if not yt_tr or not yt_off:
+                        yt_tr, yt_off = make_youtube_links(t_raw, yr, media_hint)
+
+                    ext_links = [
+                        f'<a class="mini-lnk yt-tr" href="{html.escape(yt_tr)}" target="_blank">▶ Official Trailer</a>',
+                        f'<a class="mini-lnk yt-off" href="{html.escape(yt_off)}" target="_blank">▶ Official YouTube</a>',
+                    ]
                     if it.get("imdb_url"):
                         ext_links.append(f'<a class="mini-lnk imdb" href="{html.escape(str(it["imdb_url"]))}" target="_blank">IMDb</a>')
                     if it.get("tmdb_url"):
                         ext_links.append(f'<a class="mini-lnk tmdb" href="{html.escape(str(it["tmdb_url"]))}" target="_blank">TMDB</a>')
-                    lnk_html = f'<div class="row-links">{"".join(ext_links)}</div>' if ext_links else ""
 
                     rows.append(
                         '<div class="film-row">'
-                        '  <div class="film-main">'
-                        f'    <span class="film-title">{t}</span>'
-                        f'    <span class="film-yr">{html.escape(yr_s)}</span>'
-                        f'    <span class="role-tag {rcls}">{role_disp}</span>'
-                        f"    {char_s}{eps}{rat}"
+                        f'  {poster_el}'
+                        '  <div class="film-body">'
+                        '    <div class="film-main">'
+                        f'      <span class="film-title">{t}</span>'
+                        f'      <span class="film-yr">{html.escape(yr_s)}</span>'
+                        f'      <span class="role-tag {rcls}">{role_disp}</span>'
+                        f"      {char_s}{eps}{rat}"
+                        "    </div>"
+                        f'    <div class="row-links">{"".join(ext_links)}</div>'
                         "  </div>"
-                        f"  {lnk_html}"
                         "</div>"
                     )
                 return "".join(rows)
@@ -203,22 +249,22 @@ def generate_html_report(
             open_attr = " open" if rank <= 3 else ""
             tabs_html = (
                 f'<details class="film-box"{open_attr}>'
-                f'  <summary>Filmography &amp; Roles — {len(movies)} Movies • {len(tv_shows)} TV Shows • {len(other)} Other</summary>'
+                f'  <summary>Filmography &amp; Roles (Latest Year First) — {len(movies)} Movies • {len(tv_shows)} TV Shows • {len(other)} Other</summary>'
                 f'  <div class="ftabs" data-card="{cid}">'
-                f'    <button type="button" class="ftab active" data-tab="{cid}-mov">Movies ({len(movies)})</button>'
-                f'    <button type="button" class="ftab" data-tab="{cid}-tv">TV Shows ({len(tv_shows)})</button>'
-                f'    <button type="button" class="ftab" data-tab="{cid}-oth">Other ({len(other)})</button>'
+                f'    <button type="button" class="ftab active" data-tab="{cid}-mov">🎬 Movies ({len(movies)})</button>'
+                f'    <button type="button" class="ftab" data-tab="{cid}-tv">📺 TV Shows ({len(tv_shows)})</button>'
+                f'    <button type="button" class="ftab" data-tab="{cid}-oth">🎞 Other ({len(other)})</button>'
                 "  </div>"
-                f'  <div class="fpanel active" id="{cid}-mov">{_render_rows(movies, "No movie credits found.")}</div>'
-                f'  <div class="fpanel" id="{cid}-tv">{_render_rows(tv_shows, "No TV show credits found.")}</div>'
-                f'  <div class="fpanel" id="{cid}-oth">{_render_rows(other, "No other credits found.")}</div>'
+                f'  <div class="fpanel active" id="{cid}-mov">{_render_rows(movies, "No movie credits found.", "🎬", "movie")}</div>'
+                f'  <div class="fpanel" id="{cid}-tv">{_render_rows(tv_shows, "No TV show credits found.", "📺", "tv series")}</div>'
+                f'  <div class="fpanel" id="{cid}-oth">{_render_rows(other, "No other credits found.", "🎞", "")}</div>'
                 "</details>"
             )
             film_html = contrib_html + tabs_html
 
         badge_prefix = f"#{rank}" if is_matched else "?"
         card_cls = "card matched" if is_matched else "card unmatched"
-        search_text = html.escape(f"{name} {prof} {country} {tid or ''} {imdb_id or ''}".lower())
+        search_text = html.escape(f"{name} {prof} {country} {tid or ''} {imdb_id or ''} {age_display}".lower())
 
         return (
             f'<div class="{card_cls}" data-search="{search_text}">'
@@ -328,6 +374,7 @@ def generate_html_report(
     .pill.high {{ background: rgba(63,185,80,0.16); border-color: rgba(63,185,80,0.35); color: #56d364; font-weight: 600; }}
     .pill.med  {{ background: rgba(227,179,65,0.16); border-color: rgba(227,179,65,0.35); color: #f0b429; font-weight: 600; }}
     .pill.low  {{ background: rgba(248,81,73,0.16); border-color: rgba(248,81,73,0.35); color: #ff7b72; font-weight: 600; }}
+    .pill.age  {{ background: rgba(167,139,250,0.16); border-color: rgba(167,139,250,0.35); color: #d8b4fe; font-weight: 600; }}
     .pill.link {{ background: rgba(88,166,255,0.14); border-color: rgba(88,166,255,0.35); color: #79c0ff; font-weight: 600; }}
     .pill.link.imdb {{ background: rgba(245,197,24,0.14); border-color: rgba(245,197,24,0.35); color: #f5c518; }}
     .pill.link:hover {{ filter: brightness(1.2); }}
@@ -363,16 +410,27 @@ def generate_html_report(
     }}
     .ftab:hover {{ color: #e2e8f0; border-color: #3b4c6b; }}
     .ftab.active {{ background: #1f6feb; border-color: #388bfd; color: #fff; }}
-    .fpanel {{ display: none; max-height: 310px; overflow-y: auto; padding-right: 4px; }}
+    .fpanel {{ display: none; max-height: 440px; overflow-y: auto; padding-right: 4px; }}
     .fpanel.active {{ display: block; }}
     .film-row {{
-      display: flex; justify-content: space-between; align-items: center; gap: 12px;
-      padding: 8px 6px; border-bottom: 1px solid #1c2536;
+      display: flex; align-items: center; gap: 12px;
+      padding: 9px 6px; border-bottom: 1px solid #1c2536;
     }}
     .film-row:last-child {{ border-bottom: none; }}
-    .film-main {{ display: flex; flex-wrap: wrap; align-items: center; gap: 7px; font-size: 13px; }}
+    .title-poster, .title-poster-ph {{
+      width: 46px; height: 68px; border-radius: 6px; flex-shrink: 0;
+      object-fit: cover; border: 1px solid #2a364d; background: #161f30;
+    }}
+    .title-poster-ph {{
+      display: flex; align-items: center; justify-content: center; font-size: 18px; color: #64748b;
+    }}
+    .film-body {{ flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }}
+    .film-main {{ display: flex; flex-wrap: wrap; align-items: center; gap: 7px; font-size: 13.5px; }}
     .film-title {{ font-weight: 600; color: #f1f5f9; }}
-    .film-yr {{ color: #8b9bb4; font-size: 12px; }}
+    .film-yr {{
+      background: #1d283d; color: #93c5fd; font-size: 11.5px; font-weight: 700;
+      padding: 1px 6px; border-radius: 4px;
+    }}
     .role-tag {{ padding: 2px 7px; border-radius: 5px; font-size: 11px; font-weight: 600; }}
     .role-actor {{ background: rgba(56,189,248,0.15); color: #7dd3fc; }}
     .role-director {{ background: rgba(167,139,250,0.16); color: #c4b5fd; }}
@@ -382,11 +440,13 @@ def generate_html_report(
     .char {{ color: #94a3b8; font-style: italic; font-size: 12.5px; }}
     .rat {{ color: #facc15; font-weight: 700; font-size: 12px; }}
     .eps {{ color: #94a3b8; font-size: 11.5px; background: #1a2335; padding: 1px 6px; border-radius: 4px; }}
-    .row-links {{ display: flex; gap: 6px; flex-shrink: 0; }}
+    .row-links {{ display: flex; flex-wrap: wrap; gap: 6px; }}
     .mini-lnk {{
-      font-size: 11px; font-weight: 600; text-decoration: none; padding: 3px 8px;
+      font-size: 11px; font-weight: 600; text-decoration: none; padding: 3px 9px;
       border-radius: 5px; border: 1px solid transparent;
     }}
+    .mini-lnk.yt-tr {{ background: rgba(239,68,68,0.18); color: #fca5a5; border-color: rgba(239,68,68,0.38); }}
+    .mini-lnk.yt-off {{ background: rgba(220,38,38,0.12); color: #f87171; border-color: rgba(220,38,38,0.28); }}
     .mini-lnk.imdb {{ background: rgba(245,197,24,0.14); color: #f5c518; border-color: rgba(245,197,24,0.3); }}
     .mini-lnk.tmdb {{ background: rgba(88,166,255,0.14); color: #79c0ff; border-color: rgba(88,166,255,0.3); }}
     .mini-lnk:hover {{ filter: brightness(1.25); }}
@@ -405,7 +465,7 @@ def generate_html_report(
         <span class="stat">Generated: {now_str}</span>
       </div>
       <div class="filter-row">
-        <input id="q" type="text" placeholder="Filter results by name, profession, country, TMDB/IMDb ID...">
+        <input id="q" type="text" placeholder="Filter results by name, profession, country, birth year, TMDB/IMDb ID...">
       </div>
     </header>
 
