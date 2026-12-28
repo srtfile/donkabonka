@@ -229,6 +229,13 @@ def generate_html_report(
                         m_links.append(f'<a class="mini-lnk stream-imdb" href="{html.escape(str(m5["stream_imdb_url"]))}" target="_blank" rel="noopener">▶ Stream</a>')
                     if m5.get("youtube_trailer_url"):
                         m_links.append(f'<a class="mini-lnk yt-tr" href="{html.escape(str(m5["youtube_trailer_url"]))}" target="_blank" rel="noopener">▶ Trailer</a>')
+                    p5_items = []
+                    if m5.get("primesrc_tmdb_url"):
+                        p5_items.append(f'<a href="{html.escape(str(m5["primesrc_tmdb_url"]))}" target="_blank" rel="noopener">PrimeSrc (TMDB)</a>')
+                    if m5.get("primesrc_imdb_url"):
+                        p5_items.append(f'<a href="{html.escape(str(m5["primesrc_imdb_url"]))}" target="_blank" rel="noopener">PrimeSrc (IMDb)</a>')
+                    if p5_items:
+                        m_links.append(f'<details class="stream-menu"><summary>▾ More</summary><div class="stream-drop">{"".join(p5_items)}</div></details>')
                     t5_cards.append(
                         '<div class="top5-card">'
                         f'  {m_img}'
@@ -279,17 +286,28 @@ def generate_html_report(
 
                     yt_tr = str(it.get("youtube_trailer_url") or "")
                     yt_off = str(it.get("youtube_official_url") or "")
+                    is_tv_it = it.get("media_type") == "tv" or it.get("title_type") in ("tvSeries", "tvMiniSeries")
                     st_tmdb = str(it.get("stream_tmdb_url") or "")
                     st_imdb = str(it.get("stream_imdb_url") or "")
+                    pr_tmdb = str(it.get("primesrc_tmdb_url") or "")
+                    pr_imdb = str(it.get("primesrc_imdb_url") or "")
                     if not st_tmdb and it.get("tmdb_id"):
-                        is_tv_it = it.get("media_type") == "tv" or it.get("title_type") in ("tvSeries", "tvMiniSeries")
                         st_tmdb = (
+                            f"https://vixsrc.to/tv/{int(it['tmdb_id'])}/1/1"
+                            if is_tv_it else f"https://vixsrc.to/movie/{int(it['tmdb_id'])}"
+                        )
+                    if not st_imdb and it.get("imdb_id"):
+                        st_imdb = (
+                            f"https://vixsrc.to/tv/{it['imdb_id']}/1/1"
+                            if is_tv_it else f"https://vixsrc.to/movie/{it['imdb_id']}"
+                        )
+                    if not pr_tmdb and it.get("tmdb_id"):
+                        pr_tmdb = (
                             f"https://primesrc.me/embed/tv?tmdb={int(it['tmdb_id'])}&season=1&episode=1"
                             if is_tv_it else f"https://primesrc.me/embed/movie?tmdb={int(it['tmdb_id'])}"
                         )
-                    if not st_imdb and it.get("imdb_id"):
-                        is_tv_it = it.get("media_type") == "tv" or it.get("title_type") in ("tvSeries", "tvMiniSeries")
-                        st_imdb = (
+                    if not pr_imdb and it.get("imdb_id"):
+                        pr_imdb = (
                             f"https://primesrc.me/embed/tv?imdb={it['imdb_id']}&season=1&episode=1"
                             if is_tv_it else f"https://primesrc.me/embed/movie?imdb={it['imdb_id']}"
                         )
@@ -299,6 +317,13 @@ def generate_html_report(
                         ext_links.append(f'<a class="mini-lnk stream" href="{html.escape(st_tmdb)}" target="_blank" rel="noopener">▶ Watch Stream (TMDB)</a>')
                     if st_imdb:
                         ext_links.append(f'<a class="mini-lnk stream-imdb" href="{html.escape(st_imdb)}" target="_blank" rel="noopener">▶ Watch Stream (IMDb)</a>')
+                    pr_sub = []
+                    if pr_tmdb:
+                        pr_sub.append(f'<a href="{html.escape(pr_tmdb)}" target="_blank" rel="noopener">PrimeSrc (TMDB)</a>')
+                    if pr_imdb:
+                        pr_sub.append(f'<a href="{html.escape(pr_imdb)}" target="_blank" rel="noopener">PrimeSrc (IMDb)</a>')
+                    if pr_sub:
+                        ext_links.append(f'<details class="stream-menu"><summary>▾ More Streams</summary><div class="stream-drop">{"".join(pr_sub)}</div></details>')
                     if yt_tr:
                         ext_links.append(f'<a class="mini-lnk yt-tr" href="{html.escape(yt_tr)}" target="_blank" rel="noopener">▶ Official Trailer</a>')
                     if yt_off and yt_off != yt_tr:
@@ -571,6 +596,24 @@ def generate_html_report(
     }}
     .mini-lnk.stream {{ background: rgba(16,185,129,0.18); color: #6ee7b7; border-color: rgba(16,185,129,0.42); }}
     .mini-lnk.stream-imdb {{ background: rgba(20,184,166,0.14); color: #5eead4; border-color: rgba(20,184,166,0.34); }}
+    .stream-menu {{ position: relative; display: inline-block; }}
+    .stream-menu summary {{
+      list-style: none; cursor: pointer; font-size: 11px; font-weight: 600;
+      padding: 3px 8px; border-radius: 5px; background: #1e293b; color: #cbd5e1;
+      border: 1px solid #334155; user-select: none;
+    }}
+    .stream-menu summary::-webkit-details-marker {{ display: none; }}
+    .stream-menu summary:hover {{ border-color: #58a6ff; color: #fff; }}
+    .stream-drop {{
+      position: absolute; left: 0; top: calc(100% + 4px); z-index: 50; min-width: 145px;
+      background: #0f172a; border: 1px solid #334155; border-radius: 7px; padding: 4px;
+      box-shadow: 0 10px 28px rgba(0,0,0,0.6); display: flex; flex-direction: column; gap: 2px;
+    }}
+    .stream-drop a {{
+      color: #5eead4; text-decoration: none; font-size: 11.5px; font-weight: 600;
+      padding: 5px 8px; border-radius: 5px; white-space: nowrap;
+    }}
+    .stream-drop a:hover {{ background: #1e293b; color: #fff; }}
     .mini-lnk.yt-tr {{ background: rgba(239,68,68,0.18); color: #fca5a5; border-color: rgba(239,68,68,0.38); }}
     .mini-lnk.yt-off {{ background: rgba(220,38,38,0.12); color: #f87171; border-color: rgba(220,38,38,0.28); }}
     .mini-lnk.imdb {{ background: rgba(245,197,24,0.14); color: #f5c518; border-color: rgba(245,197,24,0.3); }}

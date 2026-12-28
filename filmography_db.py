@@ -336,11 +336,15 @@ class FilmographyDB:
                 t_tid = r["tmdb_id"]
                 t_imdb = str(r["tconst"] or "").strip()
                 if is_tv:
-                    stream_tmdb = f"https://primesrc.me/embed/tv?tmdb={int(t_tid)}&season=1&episode=1" if t_tid else ""
-                    stream_imdb = f"https://primesrc.me/embed/tv?imdb={t_imdb}&season=1&episode=1" if t_imdb else ""
+                    vix_tmdb = f"https://vixsrc.to/tv/{int(t_tid)}/1/1" if t_tid else ""
+                    vix_imdb = f"https://vixsrc.to/tv/{t_imdb}/1/1" if t_imdb else ""
+                    prime_tmdb = f"https://primesrc.me/embed/tv?tmdb={int(t_tid)}&season=1&episode=1" if t_tid else ""
+                    prime_imdb = f"https://primesrc.me/embed/tv?imdb={t_imdb}&season=1&episode=1" if t_imdb else ""
                 else:
-                    stream_tmdb = f"https://primesrc.me/embed/movie?tmdb={int(t_tid)}" if t_tid else ""
-                    stream_imdb = f"https://primesrc.me/embed/movie?imdb={t_imdb}" if t_imdb else ""
+                    vix_tmdb = f"https://vixsrc.to/movie/{int(t_tid)}" if t_tid else ""
+                    vix_imdb = f"https://vixsrc.to/movie/{t_imdb}" if t_imdb else ""
+                    prime_tmdb = f"https://primesrc.me/embed/movie?tmdb={int(t_tid)}" if t_tid else ""
+                    prime_imdb = f"https://primesrc.me/embed/movie?imdb={t_imdb}" if t_imdb else ""
                 item = {
                     "title": r["primary_title"] or "Unknown",
                     "year": r["start_year"],
@@ -358,8 +362,10 @@ class FilmographyDB:
                     "poster_url": r["poster_url"] or "",
                     "imdb_url": r["imdb_url"] or "",
                     "tmdb_url": r["tmdb_url"] or "",
-                    "stream_tmdb_url": stream_tmdb,
-                    "stream_imdb_url": stream_imdb,
+                    "stream_tmdb_url": vix_tmdb,
+                    "stream_imdb_url": vix_imdb,
+                    "primesrc_tmdb_url": prime_tmdb,
+                    "primesrc_imdb_url": prime_imdb,
                     "youtube_trailer_url": "",
                     "youtube_official_url": "",
                 }
