@@ -56,6 +56,12 @@ def _fast_poster_url(url: str) -> str:
     return url.replace("/t/p/w500/", "/t/p/w185/")
 
 
+def _full_poster_url(url: str) -> str:
+    if not url:
+        return ""
+    return url.replace("/t/p/w185/", "/t/p/original/").replace("/t/p/w500/", "/t/p/original/")
+
+
 def generate_html_report(
     hits: list[dict[str, Any]],
     source: str,
@@ -209,21 +215,28 @@ def generate_html_report(
                     rat = f'<span class="rat">★ {float(it["imdb_rating"]):.1f}</span>' if it.get("imdb_rating") is not None else ""
                     eps = f'<span class="eps">{int(it["episodes"])} ep</span>' if it.get("episodes") else ""
 
-                    poster = _fast_poster_url(str(it.get("poster_url") or ""))
+                    poster_raw = str(it.get("poster_url") or "")
+                    poster = _fast_poster_url(poster_raw)
+                    poster_big = _full_poster_url(poster_raw)
                     if poster:
-                        poster_el = f'<img class="title-poster" src="{html.escape(poster)}" alt="{t}" loading="lazy">'
+                        poster_el = (
+                            f'<img class="title-poster zoomable" src="{html.escape(poster)}" '
+                            f'data-full="{html.escape(poster_big)}" data-cap="{t} ({html.escape(yr_s)})" '
+                            f'alt="{t}" title="Click to view full-size poster" loading="lazy">'
+                        )
                     else:
                         poster_el = f'<div class="title-poster-ph">{icon}</div>'
 
                     yt_tr = str(it.get("youtube_trailer_url") or "")
                     yt_off = str(it.get("youtube_official_url") or "")
-                    if not yt_tr or not yt_off:
-                        yt_tr, yt_off = make_youtube_links(t_raw, yr, media_hint)
 
-                    ext_links = [
-                        f'<a class="mini-lnk yt-tr" href="{html.escape(yt_tr)}" target="_blank">▶ Official Trailer</a>',
-                        f'<a class="mini-lnk yt-off" href="{html.escape(yt_off)}" target="_blank">▶ Official YouTube</a>',
-                    ]
+                    ext_links = []
+                    if yt_tr:
+                        ext_links.append(f'<a class="mini-lnk yt-tr" href="{html.escape(yt_tr)}" target="_blank">▶ Official Trailer</a>')
+                    if yt_off and yt_off != yt_tr:
+                        ext_links.append(f'<a class="mini-lnk yt-off" href="{html.escape(yt_off)}" target="_blank">▶ Official YouTube</a>')
+                    elif yt_off:
+                        ext_links.append(f'<a class="mini-lnk yt-off" href="{html.escape(yt_off)}" target="_blank">▶ Official YouTube</a>')
                     if it.get("imdb_url"):
                         ext_links.append(f'<a class="mini-lnk imdb" href="{html.escape(str(it["imdb_url"]))}" target="_blank">IMDb</a>')
                     if it.get("tmdb_url"):
@@ -418,9 +431,30 @@ def generate_html_report(
     }}
     .film-row:last-child {{ border-bottom: none; }}
     .title-poster, .title-poster-ph {{
-      width: 46px; height: 68px; border-radius: 6px; flex-shrink: 0;
+      width: 48px; height: 70px; border-radius: 6px; flex-shrink: 0;
       object-fit: cover; border: 1px solid #2a364d; background: #161f30;
+      transition: transform 0.16s ease, border-color 0.16s ease;
     }}
+    .zoomable {{ cursor: zoom-in; }}
+    .title-poster.zoomable:hover {{ transform: scale(1.08); border-color: #58a6ff; }}
+    .lightbox {{
+      display: none; position: fixed; inset: 0; z-index: 9999;
+      background: rgba(5, 8, 15, 0.88); backdrop-filter: blur(6px);
+      align-items: center; justify-content: center; flex-direction: column; padding: 24px;
+    }}
+    .lightbox.open {{ display: flex; }}
+    .lightbox img {{
+      max-width: 90vw; max-height: 82vh; border-radius: 12px;
+      border: 1px solid #334155; box-shadow: 0 24px 64px rgba(0,0,0,0.75);
+      background: #0b0f17;
+    }}
+    .lightbox-cap {{ margin-top: 12px; color: #f1f5f9; font-size: 15px; font-weight: 600; text-align: center; }}
+    .lightbox-close {{
+      position: fixed; top: 18px; right: 24px; background: #1e293b; color: #fff;
+      border: 1px solid #334155; border-radius: 999px; width: 40px; height: 40px;
+      font-size: 20px; cursor: pointer; display: flex; align-items: center; justify-content: center;
+    }}
+    .lightbox-close:hover {{ background: #334155; }}
     .title-poster-ph {{
       display: flex; align-items: center; justify-content: center; font-size: 18px; color: #64748b;
     }}
@@ -476,7 +510,30 @@ def generate_html_report(
 
     {unmatched_section}
   </div>
+  <div id="posterLightbox" class="lightbox" onclick="if(event.target===this) closeLightbox()">
+    <button type="button" class="lightbox-close" onclick="closeLightbox()" title="Close (Esc)">✕</button>
+    <img id="lightboxImg" src="" alt="Full Poster">
+    <div id="lightboxCap" class="lightbox-cap"></div>
+  </div>
   <script>
+    function openLightbox(src, cap) {{
+      const lb = document.getElementById('posterLightbox');
+      document.getElementById('lightboxImg').src = src;
+      document.getElementById('lightboxCap').textContent = cap || '';
+      lb.classList.add('open');
+    }}
+    function closeLightbox() {{
+      const lb = document.getElementById('posterLightbox');
+      lb.classList.remove('open');
+      document.getElementById('lightboxImg').src = '';
+    }}
+    document.addEventListener('keydown', e => {{ if (e.key === 'Escape') closeLightbox(); }});
+    document.addEventListener('click', e => {{
+      const img = e.target.closest('img.zoomable, .thumb-col img');
+      if (img) {{
+        openLightbox(img.dataset.full || img.src, img.dataset.cap || img.alt || '');
+      }}
+    }});
     document.getElementById('q').addEventListener('input', function(e) {{
       const v = e.target.value.trim().toLowerCase();
       document.querySelectorAll('.card').forEach(c => {{

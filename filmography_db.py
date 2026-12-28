@@ -7,23 +7,37 @@ Returns a matched person's:
   - Full contribution counts (movies, TV shows, other titles, total credits)
   - Latest-year-first categorized filmography lists (movies, tv_shows, other) with:
       poster_url, role/category, character name, year, episodes, IMDb rating,
-      clickable IMDb/TMDB links, Official YouTube Trailer link, and Official YouTube link.
+      clickable IMDb/TMDB links, and DIRECT `https://www.youtube.com/watch?v=...`
+      Official Trailer & Official YouTube video links (resolved in parallel via TMDB API
+      with YouTube direct videoId fallback and local JSON cache).
 """
 
 from __future__ import annotations
 
+import concurrent.futures
 from datetime import date
+import json
 import logging
+import os
 from pathlib import Path
+import re
 import sqlite3
 import threading
 from typing import Any
 from urllib.parse import quote_plus
 
+import requests
+
 log = logging.getLogger("entface.filmography")
 
 DEFAULT_DB_RELEASE_URL = (
     "https://github.com/srtfile/multimediadetectionbuilder/releases/download/latest-db/entertainment.db.gz"
+)
+TMDB_API_KEY = os.environ.get("TMDB_API_KEY", "2511af6b6a5c81cd5d6998c708120f71")
+_YT_VIDEO_ID_RE = re.compile(r'"videoId":"([a-zA-Z0-9_-]{11})"')
+_UA = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 )
 
 
@@ -80,25 +94,124 @@ def compute_age_info(
 
 
 def make_youtube_links(title: str, year: int | str | None = None, media_hint: str = "") -> tuple[str, str]:
-    """Builds clean Official YouTube Trailer and Official YouTube search URLs for any title."""
-    base = f"{title} {year}".strip() if year else title.strip()
-    q_trailer = quote_plus(f"{base} {media_hint} official trailer".strip())
-    q_official = quote_plus(f"{base} {media_hint} official".strip())
-    return (
-        f"https://www.youtube.com/results?search_query={q_trailer}",
-        f"https://www.youtube.com/results?search_query={q_official}",
-    )
+    """Fallback helper (returns empty strings unless direct watch?v= URLs are resolved)."""
+    return ("", "")
+
+
+def _resolve_direct_youtube_for_item(
+    title: str,
+    year: int | str | None,
+    tmdb_id: int | None,
+    media_type: str,
+    title_type: str,
+) -> tuple[str, str]:
+    """
+    Resolves DIRECT `https://www.youtube.com/watch?v=...` links for:
+      1. Official Trailer (`youtube_trailer_url`)
+      2. Official YouTube Video (`youtube_official_url`)
+    Uses TMDB `/videos` first (official studio videos), then falls back to extracting
+    direct `watch?v=` video IDs from YouTube search HTML.
+    """
+    tr_url = ""
+    off_url = ""
+
+    # 1. Official TMDB /videos API (returns verified studio YouTube video keys)
+    if tmdb_id and TMDB_API_KEY:
+        endpoint = "tv" if (media_type == "tv" or title_type in ("tvSeries", "tvMiniSeries")) else "movie"
+        try:
+            r = requests.get(
+                f"https://api.themoviedb.org/3/{endpoint}/{int(tmdb_id)}/videos",
+                params={"api_key": TMDB_API_KEY, "language": "en-US"},
+                headers={"User-Agent": _UA},
+                timeout=5,
+            )
+            if r.status_code == 200:
+                vids = [
+                    v for v in (r.json().get("results") or [])
+                    if v.get("site") == "YouTube" and v.get("key")
+                ]
+                if vids:
+                    trailers = sorted(
+                        [v for v in vids if v.get("type") == "Trailer"],
+                        key=lambda v: (not bool(v.get("official", False)),),
+                    )
+                    others = sorted(
+                        [v for v in vids if v.get("type") in ("Teaser", "Clip", "Featurette", "Opening Credits", "Behind the Scenes")],
+                        key=lambda v: (not bool(v.get("official", False)),),
+                    )
+                    if trailers:
+                        tr_url = f"https://www.youtube.com/watch?v={trailers[0]['key']}"
+                    else:
+                        best_any = sorted(vids, key=lambda v: (not bool(v.get("official", False)),))
+                        tr_url = f"https://www.youtube.com/watch?v={best_any[0]['key']}"
+
+                    for cand in (others + trailers + vids):
+                        u = f"https://www.youtube.com/watch?v={cand['key']}"
+                        if u != tr_url:
+                            off_url = u
+                            break
+                    if not off_url:
+                        off_url = tr_url
+        except Exception:
+            pass
+
+    # 2. Direct YouTube videoId fallback when TMDB has no videos for this title
+    if not tr_url and title:
+        try:
+            hint = "movie" if title_type in ("movie", "tvMovie") else ("tv series" if title_type in ("tvSeries", "tvMiniSeries") else "")
+            q = quote_plus(f"{title} {year or ''} {hint} official trailer".strip())
+            r = requests.get(
+                f"https://www.youtube.com/results?search_query={q}",
+                headers={"User-Agent": _UA, "Accept-Language": "en-US,en;q=0.9"},
+                timeout=5,
+            )
+            if r.status_code == 200:
+                seen_ids: list[str] = []
+                for m in _YT_VIDEO_ID_RE.finditer(r.text):
+                    vid = m.group(1)
+                    if vid not in seen_ids:
+                        seen_ids.append(vid)
+                        if len(seen_ids) >= 2:
+                            break
+                if seen_ids:
+                    tr_url = f"https://www.youtube.com/watch?v={seen_ids[0]}"
+                    off_url = f"https://www.youtube.com/watch?v={seen_ids[1]}" if len(seen_ids) > 1 else tr_url
+        except Exception:
+            pass
+
+    return tr_url, off_url
 
 
 class FilmographyDB:
-    """Thread-safe read-only wrapper around `data/entertainment.db`."""
+    """Thread-safe read-only wrapper around `data/entertainment.db` with cached direct YouTube resolution."""
 
     def __init__(self, db_path: Path):
         self.db_path = Path(db_path)
         self._tls = threading.local()
+        self._yt_lock = threading.Lock()
+        self._yt_cache_path = self.db_path.parent / "youtube_cache.json"
+        self._yt_cache: dict[str, list[str]] = self._load_yt_cache()
         self.available = self.db_path.exists() and self.db_path.stat().st_size > 0
         if self.available:
             log.info("Linked filmography database: %s (%.1f MB)", self.db_path.name, self.db_path.stat().st_size / 1048576)
+
+    def _load_yt_cache(self) -> dict[str, list[str]]:
+        try:
+            if self._yt_cache_path.exists():
+                data = json.loads(self._yt_cache_path.read_text(encoding="utf-8"))
+                if isinstance(data, dict):
+                    return data
+        except Exception:
+            pass
+        return {}
+
+    def _save_yt_cache(self) -> None:
+        try:
+            tmp = self._yt_cache_path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(self._yt_cache, ensure_ascii=False), encoding="utf-8")
+            tmp.replace(self._yt_cache_path)
+        except Exception:
+            pass
 
     def _conn(self) -> sqlite3.Connection | None:
         if not self.available:
@@ -110,12 +223,59 @@ class FilmographyDB:
             self._tls.conn = conn
         return conn
 
+    def _enrich_direct_youtube_links(self, items: list[dict[str, Any]], max_workers: int = 16) -> None:
+        """Resolves direct `https://www.youtube.com/watch?v=...` links in parallel with persistent caching."""
+        if not items:
+            return
+
+        to_fetch: list[tuple[str, dict[str, Any]]] = []
+        with self._yt_lock:
+            for it in items:
+                tid = it.get("tmdb_id")
+                mtype = str(it.get("media_type") or "")
+                ttype = str(it.get("title_type") or "")
+                ckey = f"{mtype or ttype}:{tid}" if tid else f"q:{it.get('title','')}:{it.get('year','')}"
+                cached = self._yt_cache.get(ckey)
+                if isinstance(cached, list) and len(cached) == 2:
+                    it["youtube_trailer_url"] = cached[0]
+                    it["youtube_official_url"] = cached[1]
+                else:
+                    to_fetch.append((ckey, it))
+
+        if not to_fetch:
+            return
+
+        def _worker(pair: tuple[str, dict[str, Any]]) -> tuple[str, dict[str, Any], str, str]:
+            ckey, it = pair
+            tr_u, off_u = _resolve_direct_youtube_for_item(
+                title=str(it.get("title") or ""),
+                year=it.get("year"),
+                tmdb_id=it.get("tmdb_id"),
+                media_type=str(it.get("media_type") or ""),
+                title_type=str(it.get("title_type") or ""),
+            )
+            return ckey, it, tr_u, off_u
+
+        changed = False
+        with concurrent.futures.ThreadPoolExecutor(max_workers=min(max_workers, len(to_fetch))) as ex:
+            for ckey, it, tr_u, off_u in ex.map(_worker, to_fetch):
+                it["youtube_trailer_url"] = tr_u
+                it["youtube_official_url"] = off_u
+                if tr_u or off_u:
+                    with self._yt_lock:
+                        self._yt_cache[ckey] = [tr_u, off_u]
+                        changed = True
+        if changed:
+            with self._yt_lock:
+                self._save_yt_cache()
+
     def get_person_filmography(
         self,
         tmdb_person_id: int,
-        max_movies: int = 40,
-        max_tv: int = 35,
-        max_other: int = 20,
+        max_movies: int = 35,
+        max_tv: int = 30,
+        max_other: int = 18,
+        resolve_youtube: bool = True,
     ) -> dict[str, Any] | None:
         conn = self._conn()
         if conn is None:
@@ -140,8 +300,9 @@ class FilmographyDB:
                 """
                 SELECT
                     c.category, c.characters, c.episode_count,
-                    t.title_type, t.primary_title, t.start_year, t.end_year,
-                    t.imdb_rating, t.imdb_votes, t.imdb_url, t.tmdb_url, t.poster_url
+                    t.tmdb_id, t.media_type, t.title_type, t.primary_title,
+                    t.start_year, t.end_year, t.imdb_rating, t.imdb_votes,
+                    t.imdb_url, t.tmdb_url, t.poster_url
                 FROM credits c
                 JOIN titles t ON t.title_key = c.title_key
                 WHERE c.tmdb_person_id = ?
@@ -157,14 +318,12 @@ class FilmographyDB:
 
             for r in rows:
                 tt = r["title_type"] or ""
-                title = r["primary_title"] or "Unknown"
-                yr = r["start_year"]
-                hint = "movie" if tt in ("movie", "tvMovie") else ("tv series" if tt in ("tvSeries", "tvMiniSeries") else "")
-                yt_trailer, yt_official = make_youtube_links(title, yr, hint)
                 item = {
-                    "title": title,
-                    "year": yr,
+                    "title": r["primary_title"] or "Unknown",
+                    "year": r["start_year"],
                     "end_year": r["end_year"],
+                    "tmdb_id": r["tmdb_id"],
+                    "media_type": r["media_type"] or "",
                     "title_type": tt,
                     "role": r["category"] or "cast",
                     "character": r["characters"] or "",
@@ -173,8 +332,8 @@ class FilmographyDB:
                     "poster_url": r["poster_url"] or "",
                     "imdb_url": r["imdb_url"] or "",
                     "tmdb_url": r["tmdb_url"] or "",
-                    "youtube_trailer_url": yt_trailer,
-                    "youtube_official_url": yt_official,
+                    "youtube_trailer_url": "",
+                    "youtube_official_url": "",
                 }
                 if tt in ("movie", "tvMovie"):
                     if len(movies) < max_movies:
@@ -186,10 +345,12 @@ class FilmographyDB:
                     if len(other) < max_other:
                         other.append(item)
 
-            # Guarantee latest-year-first ordering inside each bucket
             movies.sort(key=lambda x: (int(x.get("year") or 0), float(x.get("imdb_rating") or 0.0)), reverse=True)
             tv_shows.sort(key=lambda x: (int(x.get("year") or 0), float(x.get("imdb_rating") or 0.0)), reverse=True)
             other.sort(key=lambda x: (int(x.get("year") or 0), float(x.get("imdb_rating") or 0.0)), reverse=True)
+
+            if resolve_youtube:
+                self._enrich_direct_youtube_links(movies + tv_shows + other, max_workers=16)
 
             summary = {
                 "acting_movies": int(st["acting_movie_count"]) if st else sum(1 for m in movies if "act" in m["role"].lower()),
