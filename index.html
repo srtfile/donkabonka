@@ -225,15 +225,15 @@
       return res.status === 204 ? null : res.json();
     }
 
-    async function fetchRepoJson(repo, relPath) {
-      // Try raw.githubusercontent.com first (supports files >1MB and needs no token for public repos)
-      const rawUrl = `https://raw.githubusercontent.com/${repo}/main/${relPath}?t=${Date.now()}`;
+    async function fetchRepoJson(repo, relPath, refSha = "main") {
+      // Try raw.githubusercontent.com at exact ref/commit SHA (supports files >1MB and zero CDN staleness when pinned to commit SHA)
+      const rawUrl = `https://raw.githubusercontent.com/${repo}/${encodeURIComponent(refSha)}/${relPath}?t=${Date.now()}`;
       try {
         const res = await fetch(rawUrl, { cache: "no-store" });
         if (res.ok) return await res.json();
       } catch (_) {}
       // Fallback to GitHub Contents API (supports private repos when token is set)
-      const fileObj = await ghFetch(`https://api.github.com/repos/${repo}/contents/${relPath}`);
+      const fileObj = await ghFetch(`https://api.github.com/repos/${repo}/contents/${relPath}?ref=${encodeURIComponent(refSha)}`);
       if (fileObj.content) {
         const jsonStr = new TextDecoder().decode(Uint8Array.from(atob(fileObj.content.replace(/\n/g, "")), c => c.charCodeAt(0)));
         return JSON.parse(jsonStr);
@@ -245,46 +245,70 @@
       throw new Error(`Could not load ${relPath}`);
     }
 
-    async function loadLatestResults() {
+    async function loadLatestResults(expectedRunId = null) {
       saveSettings();
       const repo = $("ghRepo").value.trim();
       if (!repo) return setStatus("Please enter owner/repo.", "Error");
 
       try {
-        setStatus("Fetching latest results from GitHub...", "Loading...");
-        const rows = await fetchRepoJson(repo, "docs/latest/results.json");
-
+        let refSha = "main";
         let meta = {};
-        try {
-          meta = await fetchRepoJson(repo, "docs/latest/meta.json");
-        } catch (_) {}
 
+        if (expectedRunId) {
+          setStatus(`Run #${expectedRunId} completed — fetching fresh commit results...`, "Loading...");
+          for (let tries = 0; tries < 12; tries++) {
+            try {
+              const cm = await ghFetch(`https://api.github.com/repos/${repo}/commits/main?t=${Date.now()}`);
+              if (cm && cm.sha) {
+                const m = await fetchRepoJson(repo, "docs/latest/meta.json", cm.sha);
+                if (m && String(m.run_id) === String(expectedRunId)) {
+                  refSha = cm.sha;
+                  meta = m;
+                  break;
+                }
+              }
+            } catch (_) {}
+            await new Promise(r => setTimeout(r, 2500));
+          }
+        } else {
+          setStatus("Fetching latest results from GitHub...", "Loading...");
+          try {
+            const cm = await ghFetch(`https://api.github.com/repos/${repo}/commits/main?t=${Date.now()}`);
+            if (cm && cm.sha) refSha = cm.sha;
+          } catch (_) {}
+          try {
+            meta = await fetchRepoJson(repo, "docs/latest/meta.json", refSha);
+          } catch (_) {}
+        }
+
+        const rows = await fetchRepoJson(repo, "docs/latest/results.json", refSha);
         let likelyTitles = [];
         try {
-          likelyTitles = await fetchRepoJson(repo, "docs/latest/likely_titles.json");
+          likelyTitles = await fetchRepoJson(repo, "docs/latest/likely_titles.json", refSha);
         } catch (_) {}
 
         $("fullReportLink").style.display = "inline-block";
         $("fullReportLink").href = `./latest/report.html?t=${Date.now()}`;
-        renderResults(rows, repo, meta, likelyTitles);
+        renderResults(rows, repo, meta, likelyTitles, refSha);
         setStatus(
           `Loaded <b>${rows.length}</b> result(s)` +
+          (meta.run_id ? ` • Run #${esc(meta.run_id)}` : "") +
           (meta.updated_at ? ` • Updated ${esc(meta.updated_at)}` : "") +
           (meta.media_url ? `<br><span class="muted">Source: ${esc(meta.media_url)}</span>` : ""),
-          "Loaded"
+          "Done"
         );
       } catch (err) {
-        setStatus(`Could not load latest results yet: ${esc(err.message)}`, "No Results");
+        setStatus(`Could not load results yet: ${esc(err.message)}`, "No Results");
       }
     }
 
-    function renderResults(rows, repo, meta, likelyTitles = []) {
+    function renderResults(rows, repo, meta, likelyTitles = [], refSha = "main") {
       const matched = rows.filter(r => r.matched);
       const unmatched = rows.filter(r => !r.matched);
       $("filterPanel").style.display = "block";
       $("summaryTxt").textContent = `${matched.length} matched • ${unmatched.length} unmatched`;
 
-      const rawBase = `https://raw.githubusercontent.com/${repo}/main/docs/latest/faces/`;
+      const rawBase = `https://raw.githubusercontent.com/${repo}/${encodeURIComponent(refSha)}/docs/latest/faces/`;
 
       function cardHtml(rank, r, isMatched) {
         const sim = Number(r.confidence_pct || 0) / 100;
@@ -472,6 +496,10 @@
       if (!token) return setStatus("Please paste your GitHub Token first.", "Token Needed");
       if (!mediaUrl) return setStatus("Please paste a Google Drive link, .m3u8, embed URL, MP4, YouTube, or image URL.", "URL Needed");
 
+      // Immediately clear previous results so only the new run's results will be shown once completed
+      $("resultsRoot").innerHTML = `<div class="panel" style="text-align:center;color:var(--muted);padding:32px;">Processing new request... Results will appear here automatically once finished.</div>`;
+      $("filterPanel").style.display = "none";
+      $("fullReportLink").style.display = "none";
       $("runBtn").disabled = true;
       const startTime = Date.now();
       try {
@@ -525,8 +553,8 @@
               setProgress(100, `Failed: ${run.conclusion}`);
               throw new Error(`Workflow finished with conclusion: ${run.conclusion}`);
             }
-            setProgress(100, "100% — Completed! Loading results...");
-            await loadLatestResults();
+            setProgress(100, "100% — Completed! Loading fresh results...");
+            await loadLatestResults(runId);
             break;
           }
         }
@@ -538,7 +566,7 @@
     }
 
     $("runBtn").addEventListener("click", triggerAndWait);
-    $("loadBtn").addEventListener("click", loadLatestResults);
+    $("loadBtn").addEventListener("click", () => loadLatestResults(null));
     $("bookmarkBtn").addEventListener("click", async () => {
       saveSettings();
       const tok = $("ghToken").value.trim();
@@ -558,10 +586,8 @@
       });
     });
 
-    // Auto-load latest published match results when opening the webpage
-    if ($("ghRepo").value.trim()) {
-      loadLatestResults();
-    }
+    // Start clean on page open (do not show old previous results until user runs a new request or clicks Load Latest Results)
+    $("resultsRoot").innerHTML = `<div class="panel" style="text-align:center;color:var(--muted);padding:32px;">Paste an image or video URL above and click <b>Analyze &amp; Match</b>. New results will appear here automatically after processing completes.</div>`;
     document.addEventListener("keydown", e => { if (e.key === "Escape") { const lb = $("posterLightbox"); if (lb) lb.style.display = "none"; } });
     document.addEventListener("click", e => {
       const img = e.target.closest("img.zoomable, .thumb-col img");
