@@ -3,187 +3,401 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Donkabonka — Auto HD Human Face Matcher</title>
+  <title>Entertainment Industry Face Recognition — Web UI</title>
   <style>
     :root {
-      --bg: #0d1117; --panel: #161b22; --card: #0f141c; --border: #2b313a;
+      --bg: #0f1117; --panel: #161b22; --panel-2: #0d1117; --border: #262c36;
       --text: #e6edf3; --muted: #8b949e; --accent: #58a6ff;
       --green: #238636; --green-h: #2ea043;
       --high: #3fb950; --med: #d29922; --low: #f85149;
     }
     * { box-sizing: border-box; }
     body {
-      margin: 0; padding: 24px; background: var(--bg); color: var(--text);
-      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      margin: 0; padding: 16px 20px; background: var(--bg); color: var(--text);
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif; font-size: 13px;
     }
-    .wrap { max-width: 1240px; margin: 0 auto; }
+    .app { max-width: 1460px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+
+    /* Header — matches gui_app.py */
+    .topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    .app-title { margin: 0; font-size: 19px; font-weight: 700; color: #ffffff; }
+    .topbar-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .status-badge {
+      background: #1c2333; color: #79c0ff; border: 1px solid #2b3a55;
+      border-radius: 12px; padding: 4px 12px; font-size: 12px; font-weight: 600;
+    }
+
+    /* Panels & Inputs — matches gui_app.py */
     .panel {
       background: var(--panel); border: 1px solid var(--border);
-      border-radius: 12px; padding: 18px 20px; margin-bottom: 16px;
+      border-radius: 10px; padding: 12px 14px;
     }
-    .head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
-    h1 { margin: 0; font-size: 20px; color: #fff; }
-    .badge {
-      background: #1c2333; border: 1px solid #2b3a55; color: #79c0ff;
-      padding: 5px 12px; border-radius: 999px; font-size: 12px; font-weight: 600;
-    }
-    .row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; align-items: center; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .row + .row { margin-top: 10px; }
+    label.ctrl-lbl { color: #c9d1d9; font-size: 12.5px; font-weight: 500; }
     input, select {
-      background: #0d1117; border: 1px solid #30363d; border-radius: 7px;
-      padding: 9px 12px; color: var(--text); font-size: 13px;
+      background: var(--panel-2); border: 1px solid #30363d; border-radius: 6px;
+      padding: 6px 10px; color: var(--text); font-size: 13px;
     }
-    input:focus { outline: none; border-color: var(--accent); }
-    .grow { flex: 1; min-width: 240px; }
-    .sm { width: 120px; }
-    .md { width: 220px; }
-    button {
-      background: #21262d; border: 1px solid #363b42; border-radius: 7px;
-      padding: 9px 15px; color: var(--text); font-weight: 600; font-size: 13px; cursor: pointer;
+    input:focus, select:focus { outline: none; border-color: var(--accent); }
+    .grow { flex: 1; min-width: 220px; }
+    .sm { width: 82px; }
+    .md { width: 190px; }
+    button, .btn-link {
+      background: #21262d; border: 1px solid #363b42; border-radius: 6px;
+      padding: 6px 12px; color: var(--text); font-weight: 600; font-size: 12.5px;
+      cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 5px;
     }
-    button:hover { background: #30363d; }
-    button.primary { background: var(--green); border-color: var(--green-h); color: #fff; }
-    button.primary:hover { background: var(--green-h); }
+    button:hover, .btn-link:hover { background: #30363d; border-color: #484f58; }
     button:disabled { opacity: 0.5; cursor: not-allowed; }
-    .status-bar {
-      margin-top: 12px; padding: 10px 12px; background: #0d1117; border: 1px solid #2b313a;
-      border-radius: 8px; font-size: 13px; color: #c9d1d9; display: none;
+    button.primary, .btn-link.primary { background: var(--green); border-color: var(--green-h); color: #fff; }
+    button.primary:hover, .btn-link.primary:hover { background: var(--green-h); }
+    button.small { padding: 4px 10px; font-size: 12px; }
+
+    /* Collapsible GitHub Settings Drawer */
+    .settings-drawer {
+      margin-top: 10px; padding: 10px 12px; background: var(--panel-2);
+      border: 1px solid #30363d; border-radius: 8px; display: none;
     }
-    .status-bar a { color: var(--accent); }
+    .settings-drawer.open { display: block; }
+
+    /* Progress Bar */
     .prog-wrap {
-      margin-top: 10px; height: 18px; background: #21262d; border-radius: 9px;
+      margin-top: 10px; height: 18px; background: #21262d; border-radius: 5px;
       overflow: hidden; border: 1px solid #30363d; display: none; position: relative;
     }
     .prog-fill {
       height: 100%; width: 0%; background: linear-gradient(90deg, #1f6feb, #3fb950);
-      transition: width 0.4s ease;
+      transition: width 0.35s ease;
     }
     .prog-text {
       position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
-      font-size: 11px; font-weight: 700; color: #ffffff; text-shadow: 0 1px 2px #000;
+      font-size: 11px; font-weight: 700; color: #fff; text-shadow: 0 1px 2px #000;
     }
-    h2 { font-size: 16px; color: #c9d1d9; margin: 20px 0 12px; }
-    .grid {
-      display: grid; grid-template-columns: repeat(auto-fill, minmax(460px, 1fr)); gap: 14px;
+    .status-line {
+      margin-top: 8px; font-size: 12px; color: #c9d1d9; display: none;
     }
-    .card {
-      display: flex; gap: 14px; background: var(--panel); border: 1px solid var(--border);
-      border-radius: 10px; padding: 14px; align-items: flex-start;
+    .status-line a { color: var(--accent); }
+
+    /* 2-Column Main Split — exact gui_app.py layout */
+    .splitter {
+      display: grid; grid-template-columns: 390px 1fr; gap: 12px; align-items: start;
     }
-    .card.unmatched { border-style: dashed; opacity: 0.92; }
+    @media (max-width: 960px) { .splitter { grid-template-columns: 1fr; } }
+
+    .sec-head {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 8px; flex-wrap: wrap; margin-bottom: 10px;
+    }
+    .sec-title { font-size: 14px; font-weight: 600; color: #c9d1d9; }
+    .type-pill {
+      background: #21262d; color: #8b949e; border-radius: 10px;
+      padding: 2px 10px; font-size: 11px; font-weight: 600;
+    }
+    .muted { color: var(--muted); font-size: 12px; }
+
+    /* Left Drop/Preview Zone */
+    .drop-zone {
+      background: var(--panel-2); border: 2px dashed #30363d; border-radius: 8px;
+      min-height: 360px; display: flex; align-items: center; justify-content: center;
+      flex-direction: column; padding: 14px; text-align: center; color: var(--muted);
+      overflow: hidden;
+    }
+    .drop-zone img {
+      max-width: 100%; max-height: 440px; border-radius: 6px; object-fit: contain; cursor: zoom-in;
+    }
+    .target-info { margin-top: 8px; font-size: 11.5px; color: var(--muted); word-break: break-all; }
+
+    /* Right Results Area */
+    .results-scroll {
+      max-height: calc(100vh - 220px); min-height: 360px; overflow-y: auto;
+      padding-right: 4px; display: flex; flex-direction: column; gap: 10px;
+    }
+    .empty-state {
+      color: var(--muted); text-align: center; padding: 64px 20px; font-size: 13px;
+    }
+    .chk-lbl {
+      display: inline-flex; align-items: center; gap: 6px; cursor: pointer;
+      color: #c9d1d9; font-size: 12px; user-select: none;
+    }
+    .chk-lbl input { width: 14px; height: 14px; accent-color: #3fb950; cursor: pointer; }
+
+    /* MatchCard — exact gui_app.py card anatomy */
+    .mcard {
+      background: var(--panel-2); border: 1px solid #262c36; border-radius: 10px;
+      padding: 14px; display: flex; flex-direction: column; gap: 10px;
+    }
+    .mcard.unmatched { border-style: dashed; opacity: 0.9; }
+    .mcard-top { display: flex; gap: 12px; align-items: flex-start; }
     .thumbs { display: flex; gap: 8px; flex-shrink: 0; }
     .thumb-col { display: flex; flex-direction: column; align-items: center; gap: 4px; }
     .thumb-col img, .no-img {
       width: 84px; height: 108px; object-fit: cover; border-radius: 7px;
-      border: 1px solid #30363d; background: #0d1117;
+      border: 1px solid #30363d; background: #161b22;
     }
     .no-img {
       display: flex; align-items: center; justify-content: center;
-      color: var(--muted); font-size: 11px; text-align: center; padding: 6px;
+      color: var(--muted); font-size: 11px; text-align: center; padding: 4px;
     }
     .thumb-cap { font-size: 11px; color: var(--muted); }
-    .info { flex: 1; min-width: 0; }
-    .card-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
-    .rank {
-      background: #21262d; color: var(--accent); padding: 2px 8px;
-      border-radius: 6px; font-size: 12px; font-weight: 700;
-    }
-    .card-head h3 { margin: 0; font-size: 16px; color: #fff; }
-    .bar-wrap { height: 7px; background: #21262d; border-radius: 4px; overflow: hidden; margin-bottom: 10px; }
-    .bar.high { height: 100%; background: var(--high); }
-    .bar.med  { height: 100%; background: var(--med); }
-    .bar.low  { height: 100%; background: var(--low); }
+    .minfo { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+    .mhead { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .mname { font-size: 15px; font-weight: 700; color: #fff; }
+    .mbar-wrap { height: 8px; background: #21262d; border-radius: 4px; overflow: hidden; }
+    .mbar.high { height: 100%; background: var(--high); }
+    .mbar.med  { height: 100%; background: var(--med); }
+    .mbar.low  { height: 100%; background: var(--low); }
+    .mmeta { color: #8b949e; font-size: 12px; line-height: 1.5; }
     .pills { display: flex; flex-wrap: wrap; gap: 6px; }
     .pill {
-      background: #21262d; color: #c9d1d9; border-radius: 6px;
-      padding: 3px 8px; font-size: 11.5px; text-decoration: none;
+      background: #1c2436; border: 1px solid #2a364d; color: #cbd5e1; border-radius: 6px;
+      padding: 2px 8px; font-size: 11.5px; text-decoration: none;
     }
-    .pill.high { background: rgba(63,185,80,0.16); color: #3fb950; font-weight: 600; }
-    .pill.med  { background: rgba(210,153,34,0.16); color: #d29922; font-weight: 600; }
-    .pill.low  { background: rgba(248,81,73,0.16); color: #f85149; font-weight: 600; }
-    .pill.link { background: rgba(88,166,255,0.15); color: #79c0ff; }
-    .pill.imdb { background: rgba(245,197,24,0.16); color: #f5c518; }
-    .contrib-bar {
-      display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; padding: 7px 10px;
-      background: #0d1117; border: 1px solid #262c36; border-radius: 7px; font-size: 12px; color: #c9d1d9;
+    .pill.high { background: rgba(63,185,80,0.16); border-color: rgba(63,185,80,0.35); color: #56d364; font-weight: 600; }
+    .pill.age  { background: rgba(167,139,250,0.16); border-color: rgba(167,139,250,0.35); color: #d8b4fe; font-weight: 600; }
+    .pill.link { background: rgba(88,166,255,0.14); border-color: rgba(88,166,255,0.35); color: #79c0ff; font-weight: 600; }
+    .pill.imdb { background: rgba(245,197,24,0.14); border-color: rgba(245,197,24,0.35); color: #f5c518; font-weight: 600; }
+
+    /* Social Media Pills */
+    .socials-row { display: flex; flex-wrap: wrap; gap: 5px; }
+    .soc-pill {
+      display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px;
+      border-radius: 999px; font-size: 11px; font-weight: 600; text-decoration: none;
+      background: rgba(88,166,255,0.12); border: 1px solid rgba(88,166,255,0.3); color: #93c5fd;
     }
-    .film-details { margin-top: 8px; background: #0d1117; border: 1px solid #262c36; border-radius: 7px; padding: 8px 10px; }
-    .film-details summary { cursor: pointer; font-size: 12px; font-weight: 600; color: var(--accent); }
-    .film-sec h4 { margin: 10px 0 6px; font-size: 12.5px; color: #e6edf3; border-bottom: 1px solid #21262d; padding-bottom: 4px; }
-    .film-sec ul { margin: 0; padding-left: 18px; max-height: 240px; overflow-y: auto; font-size: 12px; line-height: 1.55; }
-    .film-sec a { color: #79c0ff; text-decoration: none; }
-    .film-sec a:hover { text-decoration: underline; }
-    .role-tag { background: #21262d; color: #a5d6ff; padding: 1px 6px; border-radius: 4px; font-size: 11px; }
-    .char { color: #8b949e; font-style: italic; }
-    .rat { color: #f5c518; font-weight: 600; }
-    .eps { color: #8b949e; }
-    .muted { color: var(--muted); font-size: 12px; }
+    .soc-pill:hover { filter: brightness(1.2); }
+    .soc-wikipedia { background: rgba(248,250,252,0.14); border-color: rgba(248,250,252,0.34); color: #f8fafc; }
+    .soc-instagram { background: rgba(236,72,153,0.16); border-color: rgba(236,72,153,0.38); color: #f9a8d4; }
+    .soc-facebook  { background: rgba(59,130,246,0.18); border-color: rgba(59,130,246,0.40); color: #93c5fd; }
+    .soc-youtube   { background: rgba(239,68,68,0.18); border-color: rgba(239,68,68,0.40); color: #fca5a5; }
+    .soc-twitter   { background: rgba(148,163,184,0.16); border-color: rgba(148,163,184,0.36); color: #e2e8f0; }
+    .soc-tiktok    { background: rgba(45,212,191,0.16); border-color: rgba(45,212,191,0.36); color: #5eead4; }
+    .soc-threads   { background: rgba(192,132,252,0.16); border-color: rgba(192,132,252,0.36); color: #e9d5ff; }
+    .soc-weibo     { background: rgba(251,146,60,0.16); border-color: rgba(251,146,60,0.36); color: #fdba74; }
+    .soc-spotify   { background: rgba(34,197,94,0.16); border-color: rgba(34,197,94,0.36); color: #86efac; }
+
+    /* 4-Column Career Contribution Stat Bar — exact gui_app.py colors */
+    .contrib-grid { display: grid; grid-template-columns: repeat(4, minmax(100px, 1fr)); gap: 8px; }
+    @media (max-width: 680px) { .contrib-grid { grid-template-columns: repeat(2, 1fr); } }
+    .cstat {
+      background: #161b22; border: 1px solid #243044; border-radius: 7px; padding: 6px 10px;
+    }
+    .cstat .clbl { font-size: 10px; color: #8b9bb4; font-weight: 600; display: block; }
+    .cstat .cval { font-size: 15px; font-weight: 700; color: #fff; }
+    .cstat .csub { font-size: 10px; color: #64748b; margin-left: 4px; }
+    .c-mov { border-left: 3px solid #38bdf8; }
+    .c-tv  { border-left: 3px solid #a78bfa; }
+    .c-oth { border-left: 3px solid #34d399; }
+    .c-tot { border-left: 3px solid #f59e0b; }
+
+    /* Latest 5 Movies Strip */
+    .top5-wrap { background: #131926; border: 1px solid #222e42; border-radius: 8px; padding: 9px 11px; }
+    .top5-head { font-size: 12px; font-weight: 700; color: #facc15; margin-bottom: 7px; }
+    .top5-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(195px, 1fr)); gap: 8px; }
+    .top5-card {
+      display: flex; gap: 8px; align-items: center; background: #0d1117;
+      border: 1px solid #243044; border-radius: 7px; padding: 6px;
+    }
+    .top5-poster, .top5-ph {
+      width: 40px; height: 58px; border-radius: 5px; object-fit: cover; flex-shrink: 0;
+      border: 1px solid #303d54; background: #161b22;
+    }
+    .top5-ph { display: flex; align-items: center; justify-content: center; font-size: 15px; }
+
+    /* Tabbed Filmography inside MatchCard */
+    .film-box { background: #0b0f17; border: 1px solid #243044; border-radius: 8px; padding: 8px 10px; }
+    .film-toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 8px; }
+    .ftabs { display: flex; gap: 5px; flex-wrap: wrap; }
+    .ftab {
+      background: #1a2234; border: 1px solid #2a364d; color: #8b9bb4;
+      padding: 4px 10px; border-radius: 6px; font-size: 11.5px; font-weight: 600; cursor: pointer;
+    }
+    .ftab.active { background: #1f6feb; border-color: #388bfd; color: #fff; }
+    .film-search { padding: 4px 8px; font-size: 11.5px; min-width: 185px; }
+    .fpanel { display: none; max-height: 290px; overflow-y: auto; }
+    .fpanel.active { display: block; }
+    .frow {
+      display: flex; align-items: center; gap: 10px; padding: 6px 4px;
+      border-bottom: 1px solid #1c2536;
+    }
+    .frow:last-child { border-bottom: none; }
+    .tposter, .tposter-ph {
+      width: 38px; height: 56px; border-radius: 5px; object-fit: cover; flex-shrink: 0;
+      border: 1px solid #2a364d; background: #161f30;
+    }
+    .tposter-ph { display: flex; align-items: center; justify-content: center; font-size: 14px; }
+    .zoomable { cursor: zoom-in; }
+    .fbody { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+    .fmain { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; }
+    .ftitle { font-weight: 600; color: #f1f5f9; }
+    .fyr { background: #1d283d; color: #93c5fd; font-size: 11px; font-weight: 700; padding: 1px 5px; border-radius: 4px; }
+    .rtag { background: #12324a; color: #7dd3fc; padding: 1px 6px; border-radius: 4px; font-size: 10.5px; font-weight: 600; }
+    .fchar { color: #94a3b8; font-style: italic; font-size: 11.5px; }
+    .frat { color: #facc15; font-weight: 700; font-size: 11.5px; }
+    .flinks { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+    .mlnk {
+      font-size: 10.5px; font-weight: 600; text-decoration: none; padding: 2px 7px;
+      border-radius: 4px; border: 1px solid transparent;
+    }
+    .mlnk.stream { background: rgba(16,185,129,0.18); color: #6ee7b7; border-color: rgba(16,185,129,0.4); }
+    .mlnk.stream-imdb { background: rgba(20,184,166,0.14); color: #5eead4; border-color: rgba(20,184,166,0.34); }
+    .mlnk.yt { background: rgba(239,68,68,0.16); color: #fca5a5; border-color: rgba(239,68,68,0.35); }
+    .mlnk.imdb { background: rgba(245,197,24,0.14); color: #f5c518; border-color: rgba(245,197,24,0.3); }
+    .mlnk.tmdb { background: rgba(88,166,255,0.14); color: #79c0ff; border-color: rgba(88,166,255,0.3); }
+    .stream-menu { position: relative; display: inline-block; }
+    .stream-menu summary {
+      list-style: none; cursor: pointer; font-size: 10.5px; font-weight: 600;
+      padding: 2px 7px; border-radius: 4px; background: #1e293b; color: #cbd5e1; border: 1px solid #334155;
+    }
+    .stream-menu summary::-webkit-details-marker { display: none; }
+    .stream-drop {
+      position: absolute; left: 0; top: calc(100% + 3px); z-index: 50; min-width: 135px;
+      background: #0f172a; border: 1px solid #334155; border-radius: 6px; padding: 4px;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.65); display: flex; flex-direction: column; gap: 2px;
+    }
+    .stream-drop a { color: #5eead4; text-decoration: none; font-size: 11px; font-weight: 600; padding: 4px 7px; border-radius: 4px; }
+    .stream-drop a:hover { background: #1e293b; color: #fff; }
+
+    /* Probability Banner (hidden by default behind Show Probability checkbox) */
+    .prob-banner {
+      background: #132236; border: 1px solid #2ea043; border-radius: 10px;
+      padding: 12px; display: none; flex-direction: column; gap: 8px;
+    }
+    .prob-banner.visible { display: flex; }
+
+    /* Full-Size Poster Lightbox */
+    .lightbox {
+      display: none; position: fixed; inset: 0; z-index: 9999;
+      background: rgba(5,8,15,0.88); backdrop-filter: blur(6px);
+      align-items: center; justify-content: center; flex-direction: column; padding: 24px;
+    }
+    .lightbox.open { display: flex; }
+    .lightbox img { max-width: 90vw; max-height: 82vh; border-radius: 12px; border: 1px solid #334155; box-shadow: 0 24px 64px rgba(0,0,0,0.75); }
+    .lightbox-cap { margin-top: 10px; color: #f1f5f9; font-size: 14px; font-weight: 600; text-align: center; }
+    .lightbox-close {
+      position: fixed; top: 18px; right: 24px; background: #1e293b; color: #fff;
+      border: 1px solid #334155; border-radius: 999px; width: 38px; height: 38px; font-size: 18px; cursor: pointer;
+    }
   </style>
 </head>
 <body>
-  <div class="wrap">
+  <div class="app">
+    <!-- Top Header Bar (matches gui_app.py) -->
+    <div class="topbar">
+      <h1 class="app-title">Entertainment Industry Face Recognition</h1>
+      <div class="topbar-right">
+        <span class="status-badge" id="statusBadge">Ready • 578,532 people • Filmography DB Ready</span>
+        <button id="settingsBtn" class="small">⚙ GitHub Token</button>
+      </div>
+    </div>
+
+    <!-- Input & Controls Panel (matches gui_app.py) -->
     <div class="panel">
-      <div class="head">
-        <h1>Donkabonka — Auto HD Human Face Matcher</h1>
-        <span class="badge" id="statusBadge">Ready</span>
+      <div class="row">
+        <input id="mediaUrl" type="text" class="grow" placeholder="Paste Google Drive video link, .m3u8 stream, embed URL, MP4, YouTube, or web image URL...">
+        <button id="pasteBtn">Paste URL</button>
+        <button id="clearBtn">Clear</button>
       </div>
 
       <div class="row">
-        <input id="ghToken" type="password" class="grow" placeholder="GitHub Token (ghp_... saved locally in your browser only)">
-        <input id="ghRepo" type="text" class="md" value="srtfile/donkabonka" placeholder="owner/repo">
-        <input id="threshold" type="text" class="sm" value="0.40" placeholder="Min Sim (0.40)">
-      </div>
-
-      <div class="row">
-        <input id="mediaUrl" type="text" class="grow" placeholder="Paste Google Drive link, .m3u8, embed URL, MP4, YouTube, or web image URL...">
+        <label class="ctrl-lbl">Scan Mode:</label>
         <select id="scanMode">
           <option value="minutes" selected>Minutes Mode (Default)</option>
           <option value="fast">Fast Mode (Checkpoints)</option>
-          <option value="full">Full Video Mode (0s → End)</option>
+          <option value="full">Full Video (0s→End)</option>
         </select>
-        <input id="maxMinutes" type="text" class="sm" value="20" placeholder="Minutes (20)" title="Minutes of video to process (e.g. 1, 5, 20)">
-        <input id="framesCount" type="text" class="sm" value="80" placeholder="Frames (80)" title="Fast mode checkpoints">
-        <button id="runBtn" class="primary">Analyze &amp; Match</button>
-        <button id="loadBtn">Load Latest Results</button>
-        <a id="fullReportLink" href="./latest/report.html" target="_blank" style="display:none;background:#1f6feb;color:#fff;padding:9px 14px;border-radius:7px;font-weight:600;font-size:13px;text-decoration:none;">Open Full Report</a>
-        <button id="bookmarkBtn" title="Copy a private bookmark URL with your token saved in the hash so you can open &amp; run from any device">Copy Device Link</button>
+
+        <label class="ctrl-lbl">Minutes:</label>
+        <input id="maxMinutes" type="number" class="sm" value="20" min="1" max="300" title="Minutes of video to process">
+
+        <label class="ctrl-lbl">Video Frames:</label>
+        <input id="framesCount" type="number" class="sm" value="80" min="1" max="5000" title="Fast mode checkpoints">
+
+        <label class="ctrl-lbl">Min Sim:</label>
+        <input id="threshold" type="number" class="sm" value="0.40" step="0.02" min="0.34" max="0.95">
+
+        <div style="flex:1;"></div>
+
+        <button id="loadBtn" title="Manually load the previous published run from GitHub">Load Previous</button>
+        <button id="runBtn" class="primary">Identify Person</button>
       </div>
 
-      <div class="row">
-        <input id="npzUrl" type="text" class="grow" placeholder="Optional: custom URL for face_index.npz (auto-uses Release v1.0-database if blank)">
-        <input id="peopleUrl" type="text" class="grow" placeholder="Optional: custom URL for people.json (auto-uses Release v1.0-database if blank)">
+      <!-- Collapsible GitHub Settings Drawer -->
+      <div id="settingsDrawer" class="settings-drawer">
+        <div class="row">
+          <input id="ghToken" type="password" class="grow" placeholder="GitHub Token (ghp_... saved only in your browser localStorage)">
+          <input id="ghRepo" type="text" class="md" value="srtfile/donkabonka" placeholder="owner/repo">
+          <button id="bookmarkBtn" class="small" title="Copy private device bookmark link">Copy Device Link</button>
+        </div>
+        <div class="row">
+          <input id="npzUrl" type="text" class="grow" placeholder="Optional custom face_index.npz URL (auto-uses Release v1.0-database if blank)">
+          <input id="peopleUrl" type="text" class="grow" placeholder="Optional custom people.json URL (auto-uses Release v1.0-database if blank)">
+        </div>
       </div>
 
       <div id="progWrap" class="prog-wrap">
         <div id="progFill" class="prog-fill"></div>
         <div id="progText" class="prog-text">0%</div>
       </div>
-      <div id="statusBar" class="status-bar"></div>
+      <div id="statusLine" class="status-line"></div>
     </div>
 
-    <div class="panel" id="filterPanel" style="display:none;">
-      <div class="row" style="margin-top:0;">
-        <input id="filterInput" type="text" class="grow" placeholder="Filter matched / unmatched results by name, profession, country, TMDB/IMDb ID...">
-        <span class="muted" id="summaryTxt"></span>
+    <!-- Main 2-Column Split Layout (exact gui_app.py look) -->
+    <div class="splitter">
+      <!-- Left: Input Preview Panel -->
+      <div class="panel">
+        <div class="sec-head">
+          <span class="sec-title">Input Preview</span>
+          <span class="type-pill" id="typePill">Idle</span>
+        </div>
+        <div id="previewBox" class="drop-zone">
+          <div>Paste an image or video/stream URL above<br>then click <b>Identify Person</b></div>
+        </div>
+        <div id="targetInfo" class="target-info"></div>
+      </div>
+
+      <!-- Right: Match Results Panel -->
+      <div class="panel">
+        <div class="sec-head">
+          <span class="sec-title">Match Results</span>
+          <div class="row" style="gap:8px;">
+            <span class="muted" id="resultsCount"></span>
+            <label class="chk-lbl" title="Show Movie / TV Show probability when 2+ characters match">
+              <input id="showProbChk" type="checkbox">
+              <span>Show Probability</span>
+            </label>
+            <input id="filterInput" type="text" style="width:170px;padding:4px 8px;font-size:12px;display:none;" placeholder="Filter results...">
+            <a id="fullReportLink" class="btn-link primary small" href="./latest/report.html" target="_blank" style="display:none;">Open HTML Report</a>
+          </div>
+        </div>
+
+        <div id="resultsRoot" class="results-scroll">
+          <div class="empty-state">Paste an image or video URL above, then click <b>Identify Person</b>.<br>New results will appear here automatically once processing completes.</div>
+        </div>
       </div>
     </div>
+  </div>
 
-    <div id="resultsRoot"></div>
+  <!-- Full-Size Poster Lightbox -->
+  <div id="posterLightbox" class="lightbox" onclick="if(event.target===this) closeLightbox()">
+    <button type="button" class="lightbox-close" onclick="closeLightbox()" title="Close (Esc)">✕</button>
+    <img id="lightboxImg" src="" alt="Full Poster">
+    <div id="lightboxCap" class="lightbox-cap"></div>
   </div>
 
   <script>
     const $ = id => document.getElementById(id);
 
-    // Auto-read token from private bookmark hash (#token=ghp_...) -> save to localStorage -> clean URL bar
+    // Auto-read private bookmark hash (#token=...) -> save locally -> clean URL bar
     if (location.hash && location.hash.includes("token=")) {
-      const hashParams = new URLSearchParams(location.hash.slice(1));
-      const hashTok = (hashParams.get("token") || "").trim();
-      if (hashTok) {
-        localStorage.setItem("dk_gh_token", hashTok);
+      const hp = new URLSearchParams(location.hash.slice(1));
+      const ht = (hp.get("token") || "").trim();
+      if (ht) {
+        localStorage.setItem("dk_gh_token", ht);
         history.replaceState(null, "", location.pathname + location.search);
       }
     }
 
-    // Restore saved settings from localStorage (never stored in public repo code)
     $("ghToken").value = localStorage.getItem("dk_gh_token") || "";
     $("ghRepo").value = localStorage.getItem("dk_gh_repo") || "srtfile/donkabonka";
     $("npzUrl").value = localStorage.getItem("dk_npz_url") || "";
@@ -196,9 +410,13 @@
       localStorage.setItem("dk_people_url", $("peopleUrl").value.trim());
     }
 
+    function esc(s) {
+      return String(s ?? "").replace(/[&<>"']/g, m => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[m]));
+    }
+
     function setStatus(htmlMsg, badge) {
-      $("statusBar").style.display = "block";
-      $("statusBar").innerHTML = htmlMsg;
+      $("statusLine").style.display = "block";
+      $("statusLine").innerHTML = htmlMsg;
       if (badge) $("statusBadge").textContent = badge;
     }
 
@@ -209,9 +427,46 @@
       $("progText").textContent = label || `${p}%`;
     }
 
-    function esc(s) {
-      return String(s ?? "").replace(/[&<>"']/g, m => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[m]));
+    function updatePreview(url) {
+      const u = (url || "").trim();
+      $("targetInfo").textContent = u;
+      if (!u) {
+        $("typePill").textContent = "Idle";
+        $("previewBox").innerHTML = `<div>Paste an image or video/stream URL above<br>then click <b>Identify Person</b></div>`;
+        return;
+      }
+      const isImg = /\.(jpg|jpeg|png|webp|bmp|gif|avif)(\?|$)/i.test(u) || /format=(jpg|jpeg|png|webp)/i.test(u);
+      if (isImg) {
+        $("typePill").textContent = "Image URL";
+        $("previewBox").innerHTML = `<img src="${esc(u)}" class="zoomable" alt="Input Preview" onerror="this.parentElement.innerHTML='<div>Image URL queued for analysis</div>'">`;
+      } else {
+        $("typePill").textContent = "Video / Stream";
+        $("previewBox").innerHTML = `<div style="padding:16px;"><div style="font-size:32px;margin-bottom:8px;">🎬</div><div><b>Online Video / Stream Ready</b></div><div class="muted" style="margin-top:6px;word-break:break-all;">${esc(u.slice(0, 140))}</div></div>`;
+      }
     }
+
+    $("mediaUrl").addEventListener("input", e => updatePreview(e.target.value));
+    $("settingsBtn").addEventListener("click", () => $("settingsDrawer").classList.toggle("open"));
+    $("pasteBtn").addEventListener("click", async () => {
+      try {
+        const txt = (await navigator.clipboard.readText()).trim();
+        if (txt) { $("mediaUrl").value = txt; updatePreview(txt); }
+      } catch (_) {}
+    });
+    $("clearBtn").addEventListener("click", () => {
+      $("mediaUrl").value = "";
+      updatePreview("");
+      $("resultsCount").textContent = "";
+      $("filterInput").style.display = "none";
+      $("fullReportLink").style.display = "none";
+      $("progWrap").style.display = "none";
+      $("statusLine").style.display = "none";
+      $("resultsRoot").innerHTML = `<div class="empty-state">Cleared. Paste an image or video URL above, then click <b>Identify Person</b>.</div>`;
+    });
+    $("showProbChk").addEventListener("change", () => {
+      const b = document.getElementById("probBanner");
+      if (b) b.classList.toggle("visible", $("showProbChk").checked);
+    });
 
     async function ghFetch(url, opts = {}) {
       const token = $("ghToken").value.trim();
@@ -220,23 +475,20 @@
       const res = await fetch(url, Object.assign({}, opts, { headers }));
       if (!res.ok) {
         const txt = await res.text();
-        throw new Error(`GitHub API ${res.status}: ${txt.slice(0, 240)}`);
+        throw new Error(`GitHub API ${res.status}: ${txt.slice(0, 220)}`);
       }
       return res.status === 204 ? null : res.json();
     }
 
     async function fetchRepoJson(repo, relPath, refSha = "main") {
-      // Try raw.githubusercontent.com at exact ref/commit SHA (supports files >1MB and zero CDN staleness when pinned to commit SHA)
       const rawUrl = `https://raw.githubusercontent.com/${repo}/${encodeURIComponent(refSha)}/${relPath}?t=${Date.now()}`;
       try {
         const res = await fetch(rawUrl, { cache: "no-store" });
         if (res.ok) return await res.json();
       } catch (_) {}
-      // Fallback to GitHub Contents API (supports private repos when token is set)
       const fileObj = await ghFetch(`https://api.github.com/repos/${repo}/contents/${relPath}?ref=${encodeURIComponent(refSha)}`);
       if (fileObj.content) {
-        const jsonStr = new TextDecoder().decode(Uint8Array.from(atob(fileObj.content.replace(/\n/g, "")), c => c.charCodeAt(0)));
-        return JSON.parse(jsonStr);
+        return JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(fileObj.content.replace(/\n/g, "")), c => c.charCodeAt(0))));
       }
       if (fileObj.download_url) {
         const r2 = await fetch(fileObj.download_url, { cache: "no-store" });
@@ -245,18 +497,17 @@
       throw new Error(`Could not load ${relPath}`);
     }
 
-    async function loadLatestResults(expectedRunId = null) {
+    async function loadResults(expectedRunId = null) {
       saveSettings();
       const repo = $("ghRepo").value.trim();
-      if (!repo) return setStatus("Please enter owner/repo.", "Error");
+      if (!repo) return setStatus("Please set owner/repo in ⚙ GitHub Token.", "Error");
 
       try {
         let refSha = "main";
         let meta = {};
-
         if (expectedRunId) {
-          setStatus(`Run #${expectedRunId} completed — fetching fresh commit results...`, "Loading...");
-          for (let tries = 0; tries < 12; tries++) {
+          setStatus(`Run #${expectedRunId} finished — loading fresh results...`, "Loading...");
+          for (let tries = 0; tries < 14; tries++) {
             try {
               const cm = await ghFetch(`https://api.github.com/repos/${repo}/commits/main?t=${Date.now()}`);
               if (cm && cm.sha) {
@@ -271,214 +522,279 @@
             await new Promise(r => setTimeout(r, 2500));
           }
         } else {
-          setStatus("Fetching latest results from GitHub...", "Loading...");
+          setStatus("Loading previous published results...", "Loading...");
           try {
             const cm = await ghFetch(`https://api.github.com/repos/${repo}/commits/main?t=${Date.now()}`);
             if (cm && cm.sha) refSha = cm.sha;
           } catch (_) {}
-          try {
-            meta = await fetchRepoJson(repo, "docs/latest/meta.json", refSha);
-          } catch (_) {}
+          try { meta = await fetchRepoJson(repo, "docs/latest/meta.json", refSha); } catch (_) {}
         }
 
         const rows = await fetchRepoJson(repo, "docs/latest/results.json", refSha);
         let likelyTitles = [];
-        try {
-          likelyTitles = await fetchRepoJson(repo, "docs/latest/likely_titles.json", refSha);
-        } catch (_) {}
+        try { likelyTitles = await fetchRepoJson(repo, "docs/latest/likely_titles.json", refSha); } catch (_) {}
 
-        $("fullReportLink").style.display = "inline-block";
+        if (meta.media_url && !$("mediaUrl").value.trim()) updatePreview(meta.media_url);
+        $("fullReportLink").style.display = "inline-flex";
         $("fullReportLink").href = `./latest/report.html?t=${Date.now()}`;
         renderResults(rows, repo, meta, likelyTitles, refSha);
         setStatus(
-          `Loaded <b>${rows.length}</b> result(s)` +
+          `Completed • <b>${rows.length}</b> result(s)` +
           (meta.run_id ? ` • Run #${esc(meta.run_id)}` : "") +
-          (meta.updated_at ? ` • Updated ${esc(meta.updated_at)}` : "") +
-          (meta.media_url ? `<br><span class="muted">Source: ${esc(meta.media_url)}</span>` : ""),
-          "Done"
+          (meta.updated_at ? ` • ${esc(meta.updated_at)}` : ""),
+          "Ready • Results Loaded"
         );
       } catch (err) {
-        setStatus(`Could not load results yet: ${esc(err.message)}`, "No Results");
+        setStatus(`Could not load results: ${esc(err.message)}`, "Error");
       }
     }
 
     function renderResults(rows, repo, meta, likelyTitles = [], refSha = "main") {
       const matched = rows.filter(r => r.matched);
       const unmatched = rows.filter(r => !r.matched);
-      $("filterPanel").style.display = "block";
-      $("summaryTxt").textContent = `${matched.length} matched • ${unmatched.length} unmatched`;
+      $("resultsCount").textContent = `${matched.length} matched${unmatched.length ? `, ${unmatched.length} unmatched` : ""}`;
+      $("filterInput").style.display = "inline-block";
 
       const rawBase = `https://raw.githubusercontent.com/${repo}/${encodeURIComponent(refSha)}/docs/latest/faces/`;
+      const sIcons = { wikipedia:"📖", instagram:"📷", facebook:"📘", youtube:"▶", twitter:"𝕏", tiktok:"🎵", threads:"🧵", weibo:"🌐", vk:"💬", telegram:"✈", snapchat:"👻", bluesky:"🦋", linkedin:"💼", spotify:"🎧", website:"🌐", wikidata:"📚" };
 
-      function cardHtml(rank, r, isMatched) {
-        const sim = Number(r.confidence_pct || 0) / 100;
-        const pct = Math.round(sim * 100);
-        const barCls = sim >= 0.65 ? "high" : (sim >= 0.45 ? "med" : "low");
-        const inImg = r.extracted_face ? `${rawBase}${encodeURIComponent(r.extracted_face)}` : "";
-        const dbImg = (r.db_photo && String(r.db_photo).startsWith("http")) ? r.db_photo : "";
+      let html = "";
 
-        let thumbs = "";
-        if (isMatched) {
-          if (inImg) thumbs += `<div class="thumb-col"><img src="${esc(inImg)}" loading="lazy"><span class="thumb-cap">Input Face</span></div>`;
-          thumbs += dbImg
-            ? `<div class="thumb-col"><img src="${esc(dbImg)}" loading="lazy"><span class="thumb-cap">Database</span></div>`
-            : `<div class="thumb-col"><div class="no-img">DB Photo</div><span class="thumb-cap">Database</span></div>`;
-        } else {
-          thumbs += inImg
-            ? `<div class="thumb-col"><img src="${esc(inImg)}" loading="lazy"><span class="thumb-cap">Unmatched</span></div>`
-            : `<div class="thumb-col"><div class="no-img">No Face</div><span class="thumb-cap">Unmatched</span></div>`;
-        }
-
-        const pills = [];
-        const pInfo = (r.filmography && r.filmography.person_info) ? r.filmography.person_info : {};
-        if (isMatched) {
-          pills.push(`<span class="pill ${barCls}">${pct}% (${sim.toFixed(3)})</span>`);
-          if (pInfo.display) pills.push(`<span class="pill" style="background:rgba(167,139,250,0.16);color:#d8b4fe;font-weight:600;">🎂 ${esc(pInfo.display)}</span>`);
-          if (r.profession) pills.push(`<span class="pill">${esc(r.profession)}</span>`);
-          if (r.country && r.country !== "Unknown") pills.push(`<span class="pill">${esc(r.country)}</span>`);
-          if (r.tmdb_id) pills.push(`<a class="pill link" href="https://www.themoviedb.org/person/${r.tmdb_id}" target="_blank">TMDB #${r.tmdb_id}</a>`);
-          if (r.imdb_id) pills.push(`<a class="pill link imdb" href="https://www.imdb.com/name/${esc(r.imdb_id)}/" target="_blank">IMDb ${esc(r.imdb_id)}</a>`);
-          const socials = (r.filmography && Array.isArray(r.filmography.socials)) ? r.filmography.socials : [];
-          for (const sc of socials) {
-            if (sc && sc.url) {
-              pills.push(`<a class="pill link" href="${esc(sc.url)}" target="_blank" rel="noopener">${esc(sc.label || sc.platform || "Social")}</a>`);
-            }
-          }
-        } else {
-          pills.push(`<span class="pill low">Closest DB: ${esc(r.closest_name || "None")} (${sim.toFixed(3)})</span>`);
-        }
-        if (r.appearances) pills.push(`<span class="pill">Frames: ${r.appearances}</span>`);
-        if (Array.isArray(r.timestamps) && r.timestamps.length) {
-          pills.push(`<span class="pill">At: ${esc(r.timestamps.slice(0, 5).join(", "))}</span>`);
-        }
-
-        let filmHtml = "";
-        if (isMatched && r.filmography && typeof r.filmography === "object") {
-          const s = r.filmography.summary || {};
-          const byLatest = (a, b) => (Number(b.year || 0) - Number(a.year || 0)) || (Number(b.imdb_rating || 0) - Number(a.imdb_rating || 0));
-          const movies = [...(r.filmography.movies || [])].sort(byLatest);
-          const tvShows = [...(r.filmography.tv_shows || [])].sort(byLatest);
-          const other = [...(r.filmography.other || [])].sort(byLatest);
-
-          const contribHtml = `
-            <div class="contrib-bar">
-              <span>🎬 Movies: <b>${s.total_movies ?? movies.length}</b> (acting: ${s.acting_movies ?? 0})</span>
-              <span>📺 TV Shows: <b>${s.total_tv_shows ?? tvShows.length}</b> (acting: ${s.acting_tv_shows ?? 0})</span>
-              <span>🎞 Other: <b>${s.other_titles ?? other.length}</b></span>
-              <span>⭐ Total Credits: <b>${s.total_all_credits ?? 0}</b></span>
-            </div>`;
-
-          function renderList(title, items, icon) {
-            if (!items.length) return "";
-            const lis = items.map(it => {
-              const tRaw = String(it.title || "Unknown");
-              const t = esc(tRaw);
-              const yr = esc(it.year || "—");
-              const role = esc(String(it.role || "cast").replace(/_/g, " "));
-              const ch = it.character ? ` <span class="char">as "${esc(it.character)}"</span>` : "";
-              const eps = it.episodes ? ` <span class="eps">(${it.episodes} ep)</span>` : "";
-              const rat = it.imdb_rating ? ` <span class="rat">★ ${it.imdb_rating}</span>` : "";
-              const posterRaw = it.poster_url ? String(it.poster_url) : "";
-              const poster = posterRaw ? posterRaw.replace("/t/p/w500/", "/t/p/w185/") : "";
-              const posterBig = posterRaw ? posterRaw.replace("/t/p/w185/", "/t/p/original/").replace("/t/p/w500/", "/t/p/original/") : "";
-              const posterEl = poster
-                ? `<img class="zoomable" src="${esc(poster)}" data-full="${esc(posterBig)}" data-cap="${t} (${yr})" title="Click to view full-size poster" loading="lazy" style="width:42px;height:62px;object-fit:cover;border-radius:5px;border:1px solid #30363d;flex-shrink:0;cursor:zoom-in;">`
-                : `<div style="width:42px;height:62px;border-radius:5px;background:#161b22;border:1px solid #30363d;display:flex;align-items:center;justify-content:center;flex-shrink:0;font-size:15px;">${icon}</div>`;
-              const links = [];
-              if (it.stream_tmdb_url) links.push(`<a href="${esc(it.stream_tmdb_url)}" target="_blank" rel="noopener" style="color:#6ee7b7;font-weight:600;margin-right:8px;">▶ Watch Stream (TMDB)</a>`);
-              if (it.stream_imdb_url) links.push(`<a href="${esc(it.stream_imdb_url)}" target="_blank" rel="noopener" style="color:#5eead4;font-weight:600;margin-right:8px;">▶ Watch Stream (IMDb)</a>`);
-              const prSub = [];
-              if (it.primesrc_tmdb_url) prSub.push(`<a href="${esc(it.primesrc_tmdb_url)}" target="_blank" rel="noopener" style="color:#5eead4;margin-right:8px;">PrimeSrc (TMDB)</a>`);
-              if (it.primesrc_imdb_url) prSub.push(`<a href="${esc(it.primesrc_imdb_url)}" target="_blank" rel="noopener" style="color:#5eead4;">PrimeSrc (IMDb)</a>`);
-              if (prSub.length) links.push(`<details style="display:inline-block;margin-right:8px;"><summary style="cursor:pointer;color:#cbd5e1;display:inline;">▾ More Streams</summary> <span style="margin-left:4px;">${prSub.join("")}</span></details>`);
-              if (it.youtube_trailer_url) links.push(`<a href="${esc(it.youtube_trailer_url)}" target="_blank" rel="noopener" style="color:#fca5a5;margin-right:8px;">▶ Official Trailer</a>`);
-              if (it.youtube_official_url) links.push(`<a href="${esc(it.youtube_official_url)}" target="_blank" rel="noopener" style="color:#f87171;margin-right:8px;">▶ Official YouTube</a>`);
-              if (it.imdb_url) links.push(`<a href="${esc(it.imdb_url)}" target="_blank" rel="noopener" style="color:#f5c518;margin-right:8px;">IMDb</a>`);
-              if (it.tmdb_url) links.push(`<a href="${esc(it.tmdb_url)}" target="_blank" rel="noopener" style="color:#79c0ff;">TMDB</a>`);
-              return `<li style="display:flex;gap:10px;align-items:center;list-style:none;padding:6px 0;border-bottom:1px solid #21262d;">${posterEl}<div><div><b>${t}</b> (${yr}) — <span class="role-tag">${role}</span>${ch}${eps}${rat}</div><div style="margin-top:3px;font-size:11px;">${links.join("")}</div></div></li>`;
-            }).join("");
-            return `<div class="film-sec"><h4>${title} (${items.length})</h4><ul style="padding-left:0;">${lis}</ul></div>`;
-          }
-
-          const top5 = r.filmography.top_5_movies || movies.slice(0, 5);
-          const top5Html = top5.length ? `
-            <div style="margin-top:10px;padding:9px 11px;background:#0d1117;border:1px solid #262c36;border-radius:8px;">
-              <div style="font-size:12px;font-weight:700;color:#facc15;margin-bottom:7px;">🎬 Latest 5 Movies (Exact Release Date)</div>
-              <div style="display:flex;flex-wrap:wrap;gap:8px;">
-                ${top5.slice(0, 5).map((m5, i5) => {
-                  const mt = esc(m5.title || "Unknown");
-                  const mRel = esc(m5.release_date || m5.year || "—");
-                  const mRat = m5.imdb_rating ? ` <span class="rat">★ ${m5.imdb_rating}</span>` : "";
-                  return `<div style="background:#161b22;border:1px solid #2b313a;border-radius:7px;padding:6px 9px;font-size:12px;"><b>#${i5+1} ${mt}</b> <span style="color:#93c5fd;">📅 ${mRel}</span>${mRat}</div>`;
-                }).join("")}
-              </div>
-            </div>` : "";
-
-          const lists = renderList("Movies", movies, "🎬") + renderList("TV Shows", tvShows, "📺") + renderList("Other Works (Shorts / Video / Specials)", other, "🎞");
-          const details = lists ? `<details class="film-details"><summary>View Filmography &amp; Roles (Latest Year First — ${movies.length} Movies • ${tvShows.length} TV • ${other.length} Other)</summary>${lists}</details>` : "";
-          filmHtml = contribHtml + top5Html + details;
-        }
-
-        const searchStr = esc(`${r.name || ""} ${r.profession || ""} ${r.country || ""} ${r.tmdb_id || ""} ${r.imdb_id || ""}`.toLowerCase());
-        return `
-          <div class="card ${isMatched ? "matched" : "unmatched"}" data-search="${searchStr}">
-            <div class="thumbs">${thumbs}</div>
-            <div class="info">
-              <div class="card-head"><span class="rank">${isMatched ? "#" + rank : "?"}</span><h3>${esc(r.name)}</h3></div>
-              ${isMatched ? `<div class="bar-wrap"><div class="bar ${barCls}" style="width:${Math.max(2, Math.min(100, pct))}%"></div></div>` : ""}
-              <div class="pills">${pills.join("")}</div>
-              ${filmHtml}
-            </div>
-          </div>`;
-      }
-
-      let likelyHtml = "";
+      // Hidden-by-default Movie / TV Show Probability Banner (shown when Show Probability is checked)
       if (Array.isArray(likelyTitles) && likelyTitles.length) {
-        const ltCards = likelyTitles.slice(0, 5).map((lt, idx) => {
+        const visCls = $("showProbChk").checked ? " visible" : "";
+        const ltRows = likelyTitles.slice(0, 5).map((lt, idx) => {
           const castTxt = (lt.matched_cast || []).map(c =>
             `<b>${esc(c.name)}</b>` + (c.character ? ` as <i>"${esc(c.character)}"</i>` : (c.role ? ` (${esc(c.role)})` : ""))
           ).join(" • ");
           const stLnk = lt.stream_tmdb_url || lt.stream_imdb_url || "";
           return `
-            <div class="card matched" style="${idx === 0 ? "border-color:#3fb950;" : ""}">
-              <div class="info">
-                <div class="card-head">
-                  <span class="rank">#${idx + 1}</span>
-                  <h3>${esc(lt.title)} (${esc(lt.release_date || lt.year || "—")})</h3>
-                  <span class="pill high" style="margin-left:auto;">${Number(lt.probability_pct || 0).toFixed(1)}% Probability</span>
-                </div>
-                <div class="pills">
-                  <span class="pill">${esc(lt.title_type || "")}</span>
-                  <span class="pill high">${lt.matched_count}/${lt.total_matched} matched cast</span>
-                  ${lt.imdb_rating ? `<span class="pill">★ ${lt.imdb_rating}</span>` : ""}
-                  ${stLnk ? `<a class="pill link" href="${esc(stLnk)}" target="_blank" rel="noopener">▶ Watch Stream</a>` : ""}
-                  ${lt.youtube_trailer_url ? `<a class="pill link" href="${esc(lt.youtube_trailer_url)}" target="_blank" rel="noopener">▶ Trailer</a>` : ""}
-                  ${lt.imdb_url ? `<a class="pill link imdb" href="${esc(lt.imdb_url)}" target="_blank" rel="noopener">IMDb</a>` : ""}
-                </div>
-                <div style="margin-top:8px;font-size:12.5px;color:#cbd5e1;">${castTxt}</div>
+            <div style="padding:7px 8px;background:#0b1220;border:1px solid #243044;border-radius:7px;">
+              <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;">
+                <b style="color:#fff;">#${idx + 1} ${esc(lt.title)}</b>
+                <span class="fyr">📅 ${esc(lt.release_date || lt.year || "—")}</span>
+                <span class="pill">${esc(lt.title_type || "")}</span>
+                <span class="pill high">${lt.matched_count}/${lt.total_matched} cast</span>
+                ${lt.imdb_rating ? `<span class="frat">★ ${lt.imdb_rating}</span>` : ""}
+                <b style="margin-left:auto;color:${idx === 0 ? "#56d364" : "#93c5fd"};">${Number(lt.probability_pct || 0).toFixed(1)}% probability</b>
+              </div>
+              <div style="color:#cbd5e1;font-size:11.5px;margin-top:4px;">${castTxt}</div>
+              <div class="flinks" style="margin-top:5px;">
+                ${stLnk ? `<a class="mlnk stream" href="${esc(stLnk)}" target="_blank" rel="noopener">▶ Watch Stream</a>` : ""}
+                ${lt.youtube_trailer_url ? `<a class="mlnk yt" href="${esc(lt.youtube_trailer_url)}" target="_blank" rel="noopener">▶ Trailer</a>` : ""}
+                ${lt.imdb_url ? `<a class="mlnk imdb" href="${esc(lt.imdb_url)}" target="_blank" rel="noopener">IMDb</a>` : ""}
               </div>
             </div>`;
         }).join("");
-        likelyHtml = `
-          <div style="margin:14px 0;">
-            <label style="display:inline-flex;align-items:center;gap:8px;cursor:pointer;background:#132236;border:1px solid #2b3f5c;color:#93c5fd;padding:8px 14px;border-radius:9px;font-size:13px;font-weight:600;user-select:none;">
-              <input id="toggleProb" type="checkbox" onchange="document.getElementById('likelyList').style.display=this.checked?'grid':'none'" style="width:15px;height:15px;accent-color:#3fb950;cursor:pointer;">
-              <span>🎯 Show Movie / TV Show Probability Report (${likelyTitles.slice(0, 5).length} candidates)</span>
-            </label>
-            <div id="likelyList" class="grid" style="display:none;margin-top:12px;">${ltCards}</div>
+        html += `<div id="probBanner" class="prob-banner${visCls}"><div style="color:#56d364;font-weight:700;font-size:13px;">🎯 Likely Movie / TV Show / Entertainment Source</div>${ltRows}</div>`;
+      }
+
+      function renderCard(rank, r, isMatched) {
+        const sim = Number(r.confidence_pct || 0) / 100;
+        const pct = Math.round(sim * 100);
+        const barCls = sim >= 0.65 ? "high" : (sim >= 0.45 ? "med" : "low");
+        const tier = sim >= 0.65 ? "High Accuracy" : (sim >= 0.45 ? "Good Match" : "Min Benchmark");
+        const inImg = r.extracted_face ? `${rawBase}${encodeURIComponent(r.extracted_face)}` : "";
+        const dbImg = (r.db_photo && String(r.db_photo).startsWith("http")) ? r.db_photo : "";
+
+        let thumbs = "";
+        if (isMatched) {
+          if (inImg) thumbs += `<div class="thumb-col"><img class="zoomable" src="${esc(inImg)}" alt="Input Face" loading="lazy"><span class="thumb-cap">Input Face</span></div>`;
+          thumbs += dbImg
+            ? `<div class="thumb-col"><img class="zoomable" src="${esc(dbImg)}" alt="${esc(r.name)}" loading="lazy"><span class="thumb-cap">Database</span></div>`
+            : `<div class="thumb-col"><div class="no-img">No DB Photo</div><span class="thumb-cap">Database</span></div>`;
+        } else {
+          thumbs += inImg
+            ? `<div class="thumb-col"><img class="zoomable" src="${esc(inImg)}" alt="Unmatched" loading="lazy"><span class="thumb-cap">Unmatched</span></div>`
+            : `<div class="thumb-col"><div class="no-img">No Face</div><span class="thumb-cap">Unmatched</span></div>`;
+        }
+
+        const film = (isMatched && r.filmography && typeof r.filmography === "object") ? r.filmography : null;
+        const pInfo = (film && film.person_info) ? film.person_info : {};
+
+        const metaBits = [];
+        if (isMatched) {
+          metaBits.push(`${tier} • Similarity: ${sim.toFixed(3)} • Confidence: ${pct}%`);
+          if (r.profession) metaBits.push(r.profession);
+          if (r.country && r.country !== "Unknown") metaBits.push(r.country);
+          if (r.appearances) metaBits.push(`Frames: ${r.appearances}`);
+          if (Array.isArray(r.timestamps) && r.timestamps.length) metaBits.push(`At: ${r.timestamps.slice(0, 5).join(", ")}`);
+        } else {
+          metaBits.push(`Closest DB: ${r.closest_name || "None"} (${sim.toFixed(3)})`);
+        }
+
+        const topPills = [];
+        if (isMatched) {
+          if (pInfo.display) topPills.push(`<span class="pill age">🎂 ${esc(pInfo.display)}</span>`);
+          if (r.tmdb_id) topPills.push(`<a class="pill link" href="https://www.themoviedb.org/person/${r.tmdb_id}" target="_blank" rel="noopener">TMDB #${r.tmdb_id}</a>`);
+          if (r.imdb_id) topPills.push(`<a class="pill imdb" href="https://www.imdb.com/name/${esc(r.imdb_id)}/" target="_blank" rel="noopener">IMDb ${esc(r.imdb_id)}</a>`);
+        }
+
+        let socialsHtml = "";
+        if (film && Array.isArray(film.socials) && film.socials.length) {
+          socialsHtml = `<div class="socials-row">${film.socials.map(sc => {
+            if (!sc || !sc.url) return "";
+            const ico = sIcons[sc.platform] || "🔗";
+            return `<a class="soc-pill soc-${esc(sc.platform || "website")}" href="${esc(sc.url)}" target="_blank" rel="noopener">${ico} ${esc(sc.label || sc.platform)}</a>`;
+          }).join("")}</div>`;
+        }
+
+        let filmHtml = "";
+        if (film) {
+          const s = film.summary || {};
+          const byLatest = (a, b) => (Number(b.year || 0) - Number(a.year || 0)) || String(b.release_date || "").localeCompare(String(a.release_date || ""));
+          const movies = [...(film.movies || [])].sort(byLatest);
+          const tvShows = [...(film.tv_shows || [])].sort(byLatest);
+          const other = [...(film.other || [])].sort(byLatest);
+          const top5 = (film.top_5_movies && film.top_5_movies.length) ? film.top_5_movies : movies.slice(0, 5);
+
+          const contribHtml = `
+            <div class="contrib-grid">
+              <div class="cstat c-mov"><span class="clbl">Movies</span><span class="cval">${s.total_movies ?? movies.length}</span><span class="csub">(${s.acting_movies ?? 0} acting)</span></div>
+              <div class="cstat c-tv"><span class="clbl">TV Shows</span><span class="cval">${s.total_tv_shows ?? tvShows.length}</span><span class="csub">(${s.acting_tv_shows ?? 0} acting)</span></div>
+              <div class="cstat c-oth"><span class="clbl">Other</span><span class="cval">${s.other_titles ?? other.length}</span><span class="csub">(shorts/specials)</span></div>
+              <div class="cstat c-tot"><span class="clbl">Total Credits</span><span class="cval">${s.total_all_credits ?? 0}</span><span class="csub">(all roles)</span></div>
+            </div>`;
+
+          const top5Html = top5.length ? `
+            <div class="top5-wrap">
+              <div class="top5-head">🎬 Latest 5 Movies (Exact Release Date)</div>
+              <div class="top5-grid">${top5.slice(0, 5).map((m5, i5) => {
+                const pr = m5.poster_url ? String(m5.poster_url) : "";
+                const ps = pr ? pr.replace("/t/p/w500/", "/t/p/w185/") : "";
+                const pb = pr ? pr.replace("/t/p/w185/", "/t/p/original/").replace("/t/p/w500/", "/t/p/original/") : "";
+                const rel = esc(m5.release_date || m5.year || "—");
+                const imgEl = ps
+                  ? `<img class="top5-poster zoomable" src="${esc(ps)}" data-full="${esc(pb)}" data-cap="${esc(m5.title)} (${rel})" loading="lazy">`
+                  : `<div class="top5-ph">🎬</div>`;
+                const stU = m5.stream_tmdb_url || m5.stream_imdb_url || "";
+                return `
+                  <div class="top5-card">${imgEl}
+                    <div style="min-width:0;flex:1;">
+                      <div style="font-size:12px;font-weight:600;color:#f1f5f9;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">#${i5+1} ${esc(m5.title)}</div>
+                      <div style="font-size:11px;color:#93c5fd;margin:2px 0;">📅 ${rel} ${m5.imdb_rating ? `<span class="frat">★ ${m5.imdb_rating}</span>` : ""}</div>
+                      <div class="flinks">
+                        ${stU ? `<a class="mlnk stream" href="${esc(stU)}" target="_blank" rel="noopener">▶ Stream</a>` : ""}
+                        ${m5.youtube_trailer_url ? `<a class="mlnk yt" href="${esc(m5.youtube_trailer_url)}" target="_blank" rel="noopener">▶ Trailer</a>` : ""}
+                      </div>
+                    </div>
+                  </div>`;
+              }).join("")}</div>
+            </div>` : "";
+
+          function renderRows(items, emptyMsg, icon) {
+            if (!items.length) return `<div class="muted" style="padding:8px;">${esc(emptyMsg)}</div>`;
+            return items.map(it => {
+              const tRaw = String(it.title || "Unknown");
+              const t = esc(tRaw);
+              const rel = esc(it.release_date || it.year || "—");
+              const role = esc(String(it.role || "cast").replace(/_/g, " "));
+              const pr = it.poster_url ? String(it.poster_url) : "";
+              const ps = pr ? pr.replace("/t/p/w500/", "/t/p/w185/") : "";
+              const pb = pr ? pr.replace("/t/p/w185/", "/t/p/original/").replace("/t/p/w500/", "/t/p/original/") : "";
+              const imgEl = ps
+                ? `<img class="tposter zoomable" src="${esc(ps)}" data-full="${esc(pb)}" data-cap="${t} (${rel})" title="Click for full-size poster" loading="lazy">`
+                : `<div class="tposter-ph">${icon}</div>`;
+              const prSub = [];
+              if (it.primesrc_tmdb_url) prSub.push(`<a href="${esc(it.primesrc_tmdb_url)}" target="_blank" rel="noopener">PrimeSrc (TMDB)</a>`);
+              if (it.primesrc_imdb_url) prSub.push(`<a href="${esc(it.primesrc_imdb_url)}" target="_blank" rel="noopener">PrimeSrc (IMDb)</a>`);
+              const fsearch = esc(`${tRaw} ${rel} ${role} ${it.character || ""}`.toLowerCase());
+              return `
+                <div class="frow" data-fsearch="${fsearch}">
+                  ${imgEl}
+                  <div class="fbody">
+                    <div class="fmain">
+                      <span class="ftitle">${t}</span>
+                      <span class="fyr">${rel}</span>
+                      <span class="rtag">${role}</span>
+                      ${it.character ? `<span class="fchar">as "${esc(it.character)}"</span>` : ""}
+                      ${it.episodes ? `<span class="muted">(${it.episodes} ep)</span>` : ""}
+                      ${it.imdb_rating ? `<span class="frat">★ ${it.imdb_rating}</span>` : ""}
+                    </div>
+                    <div class="flinks">
+                      ${it.stream_tmdb_url ? `<a class="mlnk stream" href="${esc(it.stream_tmdb_url)}" target="_blank" rel="noopener">▶ Stream (TMDB)</a>` : ""}
+                      ${it.stream_imdb_url ? `<a class="mlnk stream-imdb" href="${esc(it.stream_imdb_url)}" target="_blank" rel="noopener">▶ Stream (IMDb)</a>` : ""}
+                      ${prSub.length ? `<details class="stream-menu"><summary>▾ More Streams</summary><div class="stream-drop">${prSub.join("")}</div></details>` : ""}
+                      ${it.youtube_trailer_url ? `<a class="mlnk yt" href="${esc(it.youtube_trailer_url)}" target="_blank" rel="noopener">▶ Trailer</a>` : ""}
+                      ${it.youtube_official_url ? `<a class="mlnk yt" href="${esc(it.youtube_official_url)}" target="_blank" rel="noopener">▶ YouTube</a>` : ""}
+                      ${it.imdb_url ? `<a class="mlnk imdb" href="${esc(it.imdb_url)}" target="_blank" rel="noopener">IMDb</a>` : ""}
+                      ${it.tmdb_url ? `<a class="mlnk tmdb" href="${esc(it.tmdb_url)}" target="_blank" rel="noopener">TMDB</a>` : ""}
+                    </div>
+                  </div>
+                </div>`;
+            }).join("");
+          }
+
+          const cid = `mc${rank}`;
+          const tabsHtml = `
+            <div class="film-box">
+              <div class="film-toolbar">
+                <div class="ftabs">
+                  <button type="button" class="ftab active" data-tab="${cid}-mov">Movies (${movies.length})</button>
+                  <button type="button" class="ftab" data-tab="${cid}-tv">TV Shows (${tvShows.length})</button>
+                  <button type="button" class="ftab" data-tab="${cid}-oth">Other (${other.length})</button>
+                </div>
+                <input class="film-search" type="text" placeholder="Search title, year, role...">
+              </div>
+              <div class="fpanel active" id="${cid}-mov">${renderRows(movies, "No movie credits found.", "🎬")}</div>
+              <div class="fpanel" id="${cid}-tv">${renderRows(tvShows, "No TV show credits found.", "📺")}</div>
+              <div class="fpanel" id="${cid}-oth">${renderRows(other, "No other credits found.", "🎞")}</div>
+            </div>`;
+          filmHtml = contribHtml + top5Html + tabsHtml;
+        }
+
+        const searchStr = esc(`${r.name || ""} ${r.profession || ""} ${r.country || ""} ${r.tmdb_id || ""} ${r.imdb_id || ""}`.toLowerCase());
+        return `
+          <div class="mcard ${isMatched ? "matched" : "unmatched"}" data-search="${searchStr}">
+            <div class="mcard-top">
+              <div class="thumbs">${thumbs}</div>
+              <div class="minfo">
+                <div class="mhead">
+                  <span class="mname">${isMatched ? "#" + rank : "?"} &nbsp;${esc(r.name)}</span>
+                  ${isMatched ? `<button type="button" class="small" style="margin-left:auto;" onclick="navigator.clipboard.writeText(${JSON.stringify(String(r.name || ""))})">Copy</button>` : ""}
+                </div>
+                ${isMatched ? `<div class="mbar-wrap"><div class="mbar ${barCls}" style="width:${Math.max(2, Math.min(100, pct))}%"></div></div>` : ""}
+                <div class="mmeta">${esc(metaBits.join("   •   "))}</div>
+                ${topPills.length ? `<div class="pills">${topPills.join("")}</div>` : ""}
+                ${socialsHtml}
+              </div>
+            </div>
+            ${filmHtml}
           </div>`;
       }
 
-      let html = `${likelyHtml}<h2>Matched People (${matched.length})</h2><div class="grid">${
-        matched.length ? matched.map((r, i) => cardHtml(i + 1, r, true)).join("") : `<div class="muted">No matched people above threshold.</div>`
-      }</div>`;
-
-      if (unmatched.length) {
-        html += `<h2>Unmatched Human Characters (${unmatched.length})</h2><div class="grid">${
-          unmatched.map((r, i) => cardHtml(i + 1, r, false)).join("")
-        }</div>`;
+      if (matched.length) {
+        html += matched.map((r, i) => renderCard(i + 1, r, true)).join("");
+      } else {
+        html += `<div class="empty-state">No matched people met the minimum similarity benchmark.</div>`;
       }
+      if (unmatched.length) {
+        html += `<div class="sec-title" style="margin-top:8px;">Unmatched Characters (${unmatched.length})</div>`;
+        html += unmatched.map((r, i) => renderCard(i + 1, r, false)).join("");
+      }
+
       $("resultsRoot").innerHTML = html;
+
+      // Wire interactive tabs & per-person filmography search
+      document.querySelectorAll(".ftab").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const box = btn.closest(".film-box");
+          box.querySelectorAll(".ftab").forEach(b => b.classList.remove("active"));
+          box.querySelectorAll(".fpanel").forEach(p => p.classList.remove("active"));
+          btn.classList.add("active");
+          const t = document.getElementById(btn.dataset.tab);
+          if (t) t.classList.add("active");
+        });
+      });
+      document.querySelectorAll(".film-search").forEach(inp => {
+        inp.addEventListener("input", () => {
+          const q = inp.value.trim().toLowerCase();
+          const box = inp.closest(".film-box");
+          box.querySelectorAll(".frow").forEach(row => {
+            row.style.display = (!q || (row.dataset.fsearch || "").includes(q)) ? "" : "none";
+          });
+        });
+      });
     }
 
     async function triggerAndWait() {
@@ -493,18 +809,23 @@
       const npzUrl = $("npzUrl").value.trim();
       const peopleUrl = $("peopleUrl").value.trim();
 
-      if (!token) return setStatus("Please paste your GitHub Token first.", "Token Needed");
+      if (!token) {
+        $("settingsDrawer").classList.add("open");
+        return setStatus("Please enter your GitHub Token in ⚙ GitHub Token once (saved locally in your browser).", "Token Needed");
+      }
       if (!mediaUrl) return setStatus("Please paste a Google Drive link, .m3u8, embed URL, MP4, YouTube, or image URL.", "URL Needed");
 
-      // Immediately clear previous results so only the new run's results will be shown once completed
-      $("resultsRoot").innerHTML = `<div class="panel" style="text-align:center;color:var(--muted);padding:32px;">Processing new request... Results will appear here automatically once finished.</div>`;
-      $("filterPanel").style.display = "none";
+      updatePreview(mediaUrl);
+      $("resultsRoot").innerHTML = `<div class="empty-state">Processing new request on GitHub runner...<br>Fresh results will appear here automatically once finished.</div>`;
+      $("resultsCount").textContent = "Processing...";
+      $("filterInput").style.display = "none";
       $("fullReportLink").style.display = "none";
       $("runBtn").disabled = true;
+
       const startTime = Date.now();
       try {
         setProgress(5, "5% — Dispatching workflow...");
-        setStatus(`Triggering GitHub Actions (${scanMode.toUpperCase()} mode)...`, "Starting...");
+        setStatus(`Starting new recognition job (${scanMode.toUpperCase()} mode)...`, "Starting...");
         await ghFetch(`https://api.github.com/repos/${repo}/actions/workflows/recognize_media.yml/dispatches`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -515,18 +836,16 @@
         });
 
         setProgress(12, "12% — Queued on GitHub runner...");
-        setStatus("Workflow dispatched! Waiting for GitHub runner to pick up job...", "Queued");
+        setStatus("Workflow queued — waiting for runner to pick up job...", "Queued");
         let runId = null;
-        let runHtmlUrl = "";
 
         for (let attempt = 0; attempt < 240; attempt++) {
           await new Promise(r => setTimeout(r, 5000));
-          const runs = await ghFetch(`https://api.github.com/repos/${repo}/actions/workflows/recognize_media.yml/runs?per_page=5`);
+          const runs = await ghFetch(`https://api.github.com/repos/${repo}/actions/workflows/recognize_media.yml/runs?per_page=5&t=${Date.now()}`);
           const list = runs.workflow_runs || [];
           const run = runId ? list.find(x => x.id === runId) : list.find(x => new Date(x.created_at).getTime() >= startTime - 15000);
           if (!run) continue;
           runId = run.id;
-          runHtmlUrl = run.html_url;
           const secs = Math.round((Date.now() - startTime) / 1000);
 
           let pct = 15;
@@ -544,17 +863,18 @@
 
           setProgress(run.status === "completed" ? 100 : pct, `${run.status === "completed" ? 100 : pct}% — ${stepTxt} (${secs}s)`);
           setStatus(
-            `Workflow <b>#${run.id}</b>: <b>${esc(run.status)}</b> — ${esc(stepTxt)} (${secs}s elapsed) — ` +
-            `<a href="${esc(runHtmlUrl)}" target="_blank">View Live Logs</a>`,
-            run.status
+            `Run <b>#${run.id}</b>: <b>${esc(run.status)}</b> — ${esc(stepTxt)} (${secs}s) — ` +
+            `<a href="${esc(run.html_url)}" target="_blank">View Live Logs</a>`,
+            `Running (${pct}%)`
           );
+
           if (run.status === "completed") {
             if (run.conclusion !== "success") {
               setProgress(100, `Failed: ${run.conclusion}`);
               throw new Error(`Workflow finished with conclusion: ${run.conclusion}`);
             }
-            setProgress(100, "100% — Completed! Loading fresh results...");
-            await loadLatestResults(runId);
+            setProgress(100, "100% — Completed! Loading new results...");
+            await loadResults(runId);
             break;
           }
         }
@@ -566,42 +886,40 @@
     }
 
     $("runBtn").addEventListener("click", triggerAndWait);
-    $("loadBtn").addEventListener("click", () => loadLatestResults(null));
+    $("loadBtn").addEventListener("click", () => loadResults(null));
     $("bookmarkBtn").addEventListener("click", async () => {
       saveSettings();
       const tok = $("ghToken").value.trim();
-      if (!tok) return setStatus("Enter your GitHub token first to copy a private bookmark link.", "Missing Token");
+      if (!tok) return setStatus("Enter your GitHub Token first to copy a private device link.", "Token Needed");
       const url = `${location.origin}${location.pathname}#token=${encodeURIComponent(tok)}`;
       try {
         await navigator.clipboard.writeText(url);
-        setStatus("Copied private device bookmark link! Open it on any phone or browser to auto-login and run from anywhere.", "Copied");
+        setStatus("Copied private device bookmark link! Open it on any phone/PC to auto-login.", "Copied");
       } catch (_) {
-        setStatus(`Private device link (copy manually): <code>${esc(url)}</code>`, "Link Ready");
+        setStatus(`Copy manually: <code>${esc(url)}</code>`, "Link Ready");
       }
     });
     $("filterInput").addEventListener("input", e => {
       const v = e.target.value.trim().toLowerCase();
-      document.querySelectorAll(".card").forEach(c => {
+      document.querySelectorAll(".mcard").forEach(c => {
         c.style.display = (!v || (c.dataset.search || "").includes(v)) ? "" : "none";
       });
     });
 
-    // Start clean on page open (do not show old previous results until user runs a new request or clicks Load Latest Results)
-    $("resultsRoot").innerHTML = `<div class="panel" style="text-align:center;color:var(--muted);padding:32px;">Paste an image or video URL above and click <b>Analyze &amp; Match</b>. New results will appear here automatically after processing completes.</div>`;
-    document.addEventListener("keydown", e => { if (e.key === "Escape") { const lb = $("posterLightbox"); if (lb) lb.style.display = "none"; } });
+    function openLightbox(src, cap) {
+      $("lightboxImg").src = src;
+      $("lightboxCap").textContent = cap || "";
+      $("posterLightbox").classList.add("open");
+    }
+    function closeLightbox() {
+      $("posterLightbox").classList.remove("open");
+      $("lightboxImg").src = "";
+    }
+    document.addEventListener("keydown", e => { if (e.key === "Escape") closeLightbox(); });
     document.addEventListener("click", e => {
-      const img = e.target.closest("img.zoomable, .thumb-col img");
-      if (img) {
-        $("lightboxImg").src = img.dataset.full || img.src;
-        $("lightboxCap").textContent = img.dataset.cap || img.alt || "";
-        $("posterLightbox").style.display = "flex";
-      }
+      const img = e.target.closest("img.zoomable");
+      if (img) openLightbox(img.dataset.full || img.src, img.dataset.cap || img.alt || "");
     });
   </script>
-  <div id="posterLightbox" onclick="if(event.target===this){this.style.display='none';}" style="display:none;position:fixed;inset:0;z-index:9999;background:rgba(5,8,15,0.88);backdrop-filter:blur(6px);align-items:center;justify-content:center;flex-direction:column;padding:24px;">
-    <button type="button" onclick="document.getElementById('posterLightbox').style.display='none';" style="position:fixed;top:18px;right:24px;background:#1e293b;color:#fff;border:1px solid #334155;border-radius:999px;width:40px;height:40px;font-size:20px;cursor:pointer;">✕</button>
-    <img id="lightboxImg" src="" alt="Full Poster" style="max-width:90vw;max-height:82vh;border-radius:12px;border:1px solid #334155;box-shadow:0 24px 64px rgba(0,0,0,0.75);">
-    <div id="lightboxCap" style="margin-top:12px;color:#f1f5f9;font-size:15px;font-weight:600;text-align:center;"></div>
-  </div>
 </body>
 </html>
