@@ -130,6 +130,57 @@ def generate_html_report(
             if is_matched
             else ""
         )
+
+        # Render full contribution stats + expandable Movies / TV Shows / Other filmography lists
+        film_html = ""
+        film = h.get("filmography")
+        if is_matched and isinstance(film, dict):
+            s = film.get("summary") or {}
+            movies = film.get("movies") or []
+            tv_shows = film.get("tv_shows") or []
+            other = film.get("other") or []
+
+            contrib_html = (
+                '<div class="contrib-bar">'
+                f'<span>🎬 Movies: <b>{s.get("total_movies", len(movies))}</b> (acting: {s.get("acting_movies", 0)})</span>'
+                f'<span>📺 TV Shows: <b>{s.get("total_tv_shows", len(tv_shows))}</b> (acting: {s.get("acting_tv_shows", 0)})</span>'
+                f'<span>🎞 Other: <b>{s.get("other_titles", len(other))}</b></span>'
+                f'<span>⭐ Total Credits: <b>{s.get("total_all_credits", 0)}</b></span>'
+                "</div>"
+            )
+
+            def _render_list(sec_title: str, items: list[dict[str, Any]]) -> str:
+                if not items:
+                    return ""
+                li_rows = []
+                for it in items:
+                    t = html.escape(str(it.get("title") or "Unknown"))
+                    yr = html.escape(str(it.get("year") or "????"))
+                    role = html.escape(str(it.get("role") or "cast"))
+                    char_raw = str(it.get("character") or "").strip()
+                    char_s = f' <span class="char">as "{html.escape(char_raw)}"</span>' if char_raw else ""
+                    rat = f' <span class="rat">★ {it["imdb_rating"]}</span>' if it.get("imdb_rating") else ""
+                    eps = f' <span class="eps">({it["episodes"]} ep)</span>' if it.get("episodes") else ""
+                    lnk = it.get("imdb_url") or it.get("tmdb_url") or ""
+                    title_el = f'<a href="{html.escape(lnk)}" target="_blank">{t}</a>' if lnk else t
+                    li_rows.append(
+                        f'<li><b>{title_el}</b> ({yr}) — <span class="role-tag">{role}</span>{char_s}{eps}{rat}</li>'
+                    )
+                return f'<div class="film-sec"><h4>{sec_title} ({len(items)})</h4><ul>{"".join(li_rows)}</ul></div>'
+
+            lists_html = (
+                _render_list("Movies", movies)
+                + _render_list("TV Shows", tv_shows)
+                + _render_list("Other Works (Shorts / Video / Specials)", other)
+            )
+            details_html = (
+                f'<details class="film-details"><summary>View Filmography &amp; Roles '
+                f'({len(movies)} Movies • {len(tv_shows)} TV • {len(other)} Other)</summary>{lists_html}</details>'
+                if lists_html
+                else ""
+            )
+            film_html = contrib_html + details_html
+
         badge_prefix = f"#{rank}" if is_matched else "?"
         card_cls = "card matched" if is_matched else "card unmatched"
         search_text = html.escape(f"{name} {prof} {country} {tid or ''} {imdb_id or ''}".lower())
@@ -141,6 +192,7 @@ def generate_html_report(
             f'    <div class="card-head"><span class="rank">{badge_prefix}</span><h3>{name}</h3></div>'
             f"    {bar_html}"
             f'    <div class="pills">{"".join(meta_bits)}{links_html}</div>'
+            f"    {film_html}"
             f"  </div>"
             f"</div>"
         )
@@ -238,6 +290,20 @@ def generate_html_report(
     .pill.link {{ background: rgba(88,166,255,0.15); color: #79c0ff; }}
     .pill.link.imdb {{ background: rgba(245,197,24,0.16); color: #f5c518; }}
     .pill.link:hover {{ filter: brightness(1.2); }}
+    .contrib-bar {{
+      display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; padding: 7px 10px;
+      background: #0d1117; border: 1px solid #262c36; border-radius: 7px; font-size: 12px; color: #c9d1d9;
+    }}
+    .film-details {{ margin-top: 8px; background: #0d1117; border: 1px solid #262c36; border-radius: 7px; padding: 8px 10px; }}
+    .film-details summary {{ cursor: pointer; font-size: 12px; font-weight: 600; color: var(--accent); }}
+    .film-sec h4 {{ margin: 10px 0 6px; font-size: 12.5px; color: #e6edf3; border-bottom: 1px solid #21262d; padding-bottom: 4px; }}
+    .film-sec ul {{ margin: 0; padding-left: 18px; max-height: 220px; overflow-y: auto; font-size: 12px; line-height: 1.55; }}
+    .film-sec a {{ color: #79c0ff; text-decoration: none; }}
+    .film-sec a:hover {{ text-decoration: underline; }}
+    .role-tag {{ background: #21262d; color: #a5d6ff; padding: 1px 6px; border-radius: 4px; font-size: 11px; }}
+    .char {{ color: #8b949e; font-style: italic; }}
+    .rat {{ color: #f5c518; font-weight: 600; }}
+    .eps {{ color: #8b949e; }}
     .empty {{ color: var(--muted); padding: 24px; text-align: center; background: var(--panel); border-radius: 10px; }}
   </style>
 </head>

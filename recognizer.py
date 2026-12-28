@@ -43,6 +43,7 @@ from requests.adapters import HTTPAdapter
 
 from embed_resolver import resolve_embed_stream
 from face_engine import EMBEDDING_DIM, FaceEngine
+from filmography_db import FilmographyDB
 from html_report import generate_html_report
 
 logging.basicConfig(
@@ -80,6 +81,7 @@ class FaceMatch:
     top_works: list[dict[str, Any]] = field(default_factory=list)
     closest_name: str | None = None
     face_crop_jpg: bytes | None = None
+    filmography: dict[str, Any] | None = None
 
 
 @dataclass
@@ -101,6 +103,7 @@ class VideoPersonAppearance:
     total_frames_sampled: int = 0
     total_face_detections: int = 0
     total_clusters: int = 0
+    filmography: dict[str, Any] | None = None
 
 
 def format_timestamp(seconds: float) -> str:
@@ -135,6 +138,7 @@ class EntertainmentFaceRecognizer:
         self.embeddings: np.ndarray = np.empty((0, EMBEDDING_DIM), dtype=np.float32)
         self.index_backend: str | None = None
         self.last_preview_frame_jpg: bytes | None = None
+        self.filmography_db = FilmographyDB(self.data_dir / "entertainment.db")
         self.reload_index()
 
     @staticmethod
@@ -377,6 +381,7 @@ class EntertainmentFaceRecognizer:
                 local_photo=local_photo,
                 top_works=p.get("top_works", []),
                 face_crop_jpg=face_crop_jpg,
+                filmography=self.filmography_db.get_person_filmography(tid),
             )
         closest_name = (
             self.people_by_id[closest_tid].get("name")
@@ -620,6 +625,7 @@ class EntertainmentFaceRecognizer:
                     total_frames_sampled=total_frames_sampled,
                     total_face_detections=total_detections,
                     total_clusters=total_clusters,
+                    filmography=self.filmography_db.get_person_filmography(tid),
                 )
             else:
                 prev.appearances += cl_count
@@ -1291,6 +1297,7 @@ def main() -> None:
                 "closest_name": m.closest_name,
                 "db_photo": db_img,
                 "extracted_face": face_file,
+                "filmography": m.filmography,
             })
     elif video_target or url_target:
         if url_target:
@@ -1344,6 +1351,7 @@ def main() -> None:
                 "closest_name": p.closest_name,
                 "db_photo": db_img,
                 "extracted_face": face_file,
+                "filmography": p.filmography,
             })
     else:
         parser.print_help()

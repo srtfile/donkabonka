@@ -60,7 +60,7 @@ jobs:
           python-version: "3.12"
           cache: "pip"
 
-      - name: Restore cached ONNX models & face database
+      - name: Restore cached ONNX models, face database & entertainment.db
         uses: actions/cache@v4
         with:
           path: |
@@ -68,19 +68,21 @@ jobs:
             data/face_index.npz
             data/face_index_meta.json
             data/people.json
-          key: ent-db-models-v1
+            data/entertainment.db
+          key: ent-db-models-v2
 
       - name: Install headless dependencies (no GUI)
         run: |
           python -m pip install --upgrade pip
           pip install requests cloudscraper numpy opencv-python-headless onnxruntime yt-dlp
 
-      - name: Download .npz / people.json from GitHub Release v1.0-database (or custom URL)
+      - name: Download .npz, people.json & entertainment.db from Releases
         run: |
           mkdir -p data
           NPZ_URL="${{ inputs.npz_url || 'https://github.com/srtfile/donkabonka/releases/download/v1.0-database/face_index.npz' }}"
           PEOPLE_URL="${{ inputs.people_url || 'https://github.com/srtfile/donkabonka/releases/download/v1.0-database/people.json' }}"
           META_URL="https://github.com/srtfile/donkabonka/releases/download/v1.0-database/face_index_meta.json"
+          ENT_DB_GZ_URL="https://github.com/srtfile/multimediadetectionbuilder/releases/download/latest-db/entertainment.db.gz"
           if [ ! -f data/face_index.npz ]; then
             curl -fL "${NPZ_URL}" -o data/face_index.npz
           fi
@@ -89,6 +91,11 @@ jobs:
           fi
           if [ ! -f data/face_index_meta.json ]; then
             curl -fL "${META_URL}" -o data/face_index_meta.json || true
+          fi
+          if [ ! -f data/entertainment.db ]; then
+            echo "Downloading entertainment.db.gz from srtfile/multimediadetectionbuilder..."
+            curl -fL "${ENT_DB_GZ_URL}" -o data/entertainment.db.gz
+            gunzip -f data/entertainment.db.gz
           fi
 
       - name: Extract Highest-HD Straight Front-Face Humans & Match with .npz

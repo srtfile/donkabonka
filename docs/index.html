@@ -102,6 +102,20 @@
     .pill.low  { background: rgba(248,81,73,0.16); color: #f85149; font-weight: 600; }
     .pill.link { background: rgba(88,166,255,0.15); color: #79c0ff; }
     .pill.imdb { background: rgba(245,197,24,0.16); color: #f5c518; }
+    .contrib-bar {
+      display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; padding: 7px 10px;
+      background: #0d1117; border: 1px solid #262c36; border-radius: 7px; font-size: 12px; color: #c9d1d9;
+    }
+    .film-details { margin-top: 8px; background: #0d1117; border: 1px solid #262c36; border-radius: 7px; padding: 8px 10px; }
+    .film-details summary { cursor: pointer; font-size: 12px; font-weight: 600; color: var(--accent); }
+    .film-sec h4 { margin: 10px 0 6px; font-size: 12.5px; color: #e6edf3; border-bottom: 1px solid #21262d; padding-bottom: 4px; }
+    .film-sec ul { margin: 0; padding-left: 18px; max-height: 240px; overflow-y: auto; font-size: 12px; line-height: 1.55; }
+    .film-sec a { color: #79c0ff; text-decoration: none; }
+    .film-sec a:hover { text-decoration: underline; }
+    .role-tag { background: #21262d; color: #a5d6ff; padding: 1px 6px; border-radius: 4px; font-size: 11px; }
+    .char { color: #8b949e; font-style: italic; }
+    .rat { color: #f5c518; font-weight: 600; }
+    .eps { color: #8b949e; }
     .muted { color: var(--muted); font-size: 12px; }
   </style>
 </head>
@@ -282,6 +296,42 @@
           pills.push(`<span class="pill">At: ${esc(r.timestamps.slice(0, 5).join(", "))}</span>`);
         }
 
+        let filmHtml = "";
+        if (isMatched && r.filmography && typeof r.filmography === "object") {
+          const s = r.filmography.summary || {};
+          const movies = r.filmography.movies || [];
+          const tvShows = r.filmography.tv_shows || [];
+          const other = r.filmography.other || [];
+
+          const contribHtml = `
+            <div class="contrib-bar">
+              <span>🎬 Movies: <b>${s.total_movies ?? movies.length}</b> (acting: ${s.acting_movies ?? 0})</span>
+              <span>📺 TV Shows: <b>${s.total_tv_shows ?? tvShows.length}</b> (acting: ${s.acting_tv_shows ?? 0})</span>
+              <span>🎞 Other: <b>${s.other_titles ?? other.length}</b></span>
+              <span>⭐ Total Credits: <b>${s.total_all_credits ?? 0}</b></span>
+            </div>`;
+
+          function renderList(title, items) {
+            if (!items.length) return "";
+            const lis = items.map(it => {
+              const t = esc(it.title || "Unknown");
+              const yr = esc(it.year || "????");
+              const role = esc(it.role || "cast");
+              const ch = it.character ? ` <span class="char">as "${esc(it.character)}"</span>` : "";
+              const eps = it.episodes ? ` <span class="eps">(${it.episodes} ep)</span>` : "";
+              const rat = it.imdb_rating ? ` <span class="rat">★ ${it.imdb_rating}</span>` : "";
+              const lnk = it.imdb_url || it.tmdb_url || "";
+              const tEl = lnk ? `<a href="${esc(lnk)}" target="_blank">${t}</a>` : t;
+              return `<li><b>${tEl}</b> (${yr}) — <span class="role-tag">${role}</span>${ch}${eps}${rat}</li>`;
+            }).join("");
+            return `<div class="film-sec"><h4>${title} (${items.length})</h4><ul>${lis}</ul></div>`;
+          }
+
+          const lists = renderList("Movies", movies) + renderList("TV Shows", tvShows) + renderList("Other Works (Shorts / Video / Specials)", other);
+          const details = lists ? `<details class="film-details"><summary>View Filmography &amp; Roles (${movies.length} Movies • ${tvShows.length} TV • ${other.length} Other)</summary>${lists}</details>` : "";
+          filmHtml = contribHtml + details;
+        }
+
         const searchStr = esc(`${r.name || ""} ${r.profession || ""} ${r.country || ""} ${r.tmdb_id || ""} ${r.imdb_id || ""}`.toLowerCase());
         return `
           <div class="card ${isMatched ? "matched" : "unmatched"}" data-search="${searchStr}">
@@ -290,6 +340,7 @@
               <div class="card-head"><span class="rank">${isMatched ? "#" + rank : "?"}</span><h3>${esc(r.name)}</h3></div>
               ${isMatched ? `<div class="bar-wrap"><div class="bar ${barCls}" style="width:${Math.max(2, Math.min(100, pct))}%"></div></div>` : ""}
               <div class="pills">${pills.join("")}</div>
+              ${filmHtml}
             </div>
           </div>`;
       }
