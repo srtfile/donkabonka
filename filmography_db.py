@@ -301,7 +301,7 @@ class FilmographyDB:
                 SELECT
                     c.category, c.characters, c.episode_count,
                     t.tconst, t.tmdb_id, t.media_type, t.title_type, t.primary_title,
-                    t.start_year, t.end_year, t.imdb_rating, t.imdb_votes,
+                    t.start_year, t.end_year, t.release_date, t.imdb_rating, t.imdb_votes,
                     t.imdb_url, t.tmdb_url, t.poster_url
                 FROM credits c
                 JOIN titles t ON t.title_key = c.title_key
@@ -313,6 +313,7 @@ class FilmographyDB:
             ).fetchall()
 
             movies: list[dict[str, Any]] = []
+            all_movies_for_top: list[dict[str, Any]] = []
             tv_shows: list[dict[str, Any]] = []
             other: list[dict[str, Any]] = []
 
@@ -332,6 +333,7 @@ class FilmographyDB:
                     "title": r["primary_title"] or "Unknown",
                     "year": r["start_year"],
                     "end_year": r["end_year"],
+                    "release_date": str(r["release_date"] or "").strip(),
                     "tmdb_id": t_tid,
                     "imdb_id": t_imdb,
                     "media_type": mtype,
@@ -340,6 +342,7 @@ class FilmographyDB:
                     "character": r["characters"] or "",
                     "episodes": r["episode_count"] or 0,
                     "imdb_rating": r["imdb_rating"],
+                    "imdb_votes": int(r["imdb_votes"] or 0),
                     "poster_url": r["poster_url"] or "",
                     "imdb_url": r["imdb_url"] or "",
                     "tmdb_url": r["tmdb_url"] or "",
@@ -349,6 +352,7 @@ class FilmographyDB:
                     "youtube_official_url": "",
                 }
                 if tt in ("movie", "tvMovie"):
+                    all_movies_for_top.append(item)
                     if len(movies) < max_movies:
                         movies.append(item)
                 elif tt in ("tvSeries", "tvMiniSeries"):
@@ -362,8 +366,24 @@ class FilmographyDB:
             tv_shows.sort(key=lambda x: (int(x.get("year") or 0), float(x.get("imdb_rating") or 0.0)), reverse=True)
             other.sort(key=lambda x: (int(x.get("year") or 0), float(x.get("imdb_rating") or 0.0)), reverse=True)
 
+            # Top 5 most notable movies (deduplicated, sorted by IMDb votes & rating) with exact release dates
+            seen_top: set[str] = set()
+            top_5_movies: list[dict[str, Any]] = []
+            for m in sorted(
+                all_movies_for_top,
+                key=lambda x: (int(x.get("imdb_votes") or 0), float(x.get("imdb_rating") or 0.0), int(x.get("year") or 0)),
+                reverse=True,
+            ):
+                tk = str(m.get("imdb_id") or m.get("tmdb_id") or m.get("title") or "").lower()
+                if tk in seen_top:
+                    continue
+                seen_top.add(tk)
+                top_5_movies.append(m)
+                if len(top_5_movies) >= 5:
+                    break
+
             if resolve_youtube:
-                self._enrich_direct_youtube_links(movies + tv_shows + other, max_workers=16)
+                self._enrich_direct_youtube_links(top_5_movies + movies + tv_shows + other, max_workers=16)
 
             summary = {
                 "acting_movies": int(st["acting_movie_count"]) if st else sum(1 for m in movies if "act" in m["role"].lower()),
@@ -381,6 +401,7 @@ class FilmographyDB:
             return {
                 "person_info": person_info,
                 "summary": summary,
+                "top_5_movies": top_5_movies,
                 "movies": movies,
                 "tv_shows": tv_shows,
                 "other": other,

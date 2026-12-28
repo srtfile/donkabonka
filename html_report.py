@@ -62,6 +62,20 @@ def _full_poster_url(url: str) -> str:
     return url.replace("/t/p/w185/", "/t/p/original/").replace("/t/p/w500/", "/t/p/original/")
 
 
+def _fmt_release_date(release_date: str | None, year: int | str | None) -> str:
+    """Formats an exact release date (e.g. '1999-10-15' -> 'Oct 15, 1999') with year fallback."""
+    rd = str(release_date or "").strip()
+    if len(rd) >= 10 and rd[4] == "-" and rd[7] == "-":
+        try:
+            dt = datetime.strptime(rd[:10], "%Y-%m-%d")
+            return dt.strftime("%b %d, %Y")
+        except ValueError:
+            return rd[:10]
+    if rd:
+        return rd
+    return str(year) if year else "—"
+
+
 def generate_html_report(
     hits: list[dict[str, Any]],
     source: str,
@@ -197,6 +211,47 @@ def generate_html_report(
                 "</div>"
             )
 
+            top5 = film.get("top_5_movies") or movies[:5]
+            top5_html = ""
+            if top5:
+                t5_cards: list[str] = []
+                for idx5, m5 in enumerate(top5[:5], start=1):
+                    mt = html.escape(str(m5.get("title") or "Unknown"))
+                    m_rel = html.escape(_fmt_release_date(m5.get("release_date"), m5.get("year")))
+                    m_rat = f'<span class="rat">★ {float(m5["imdb_rating"]):.1f}</span>' if m5.get("imdb_rating") is not None else ""
+                    m_pr = str(m5.get("poster_url") or "")
+                    m_p = _fast_poster_url(m_pr)
+                    m_pb = _full_poster_url(m_pr)
+                    m_img = (
+                        f'<img class="top5-poster zoomable" src="{html.escape(m_p)}" '
+                        f'data-full="{html.escape(m_pb)}" data-cap="{mt} ({m_rel})" '
+                        f'alt="{mt}" title="Click to view full-size poster" loading="lazy">'
+                        if m_p else '<div class="top5-poster-ph">🎬</div>'
+                    )
+                    m_links = []
+                    if m5.get("stream_tmdb_url"):
+                        m_links.append(f'<a class="mini-lnk stream" href="{html.escape(str(m5["stream_tmdb_url"]))}" target="_blank" rel="noopener">▶ Stream</a>')
+                    elif m5.get("stream_imdb_url"):
+                        m_links.append(f'<a class="mini-lnk stream-imdb" href="{html.escape(str(m5["stream_imdb_url"]))}" target="_blank" rel="noopener">▶ Stream</a>')
+                    if m5.get("youtube_trailer_url"):
+                        m_links.append(f'<a class="mini-lnk yt-tr" href="{html.escape(str(m5["youtube_trailer_url"]))}" target="_blank" rel="noopener">▶ Trailer</a>')
+                    t5_cards.append(
+                        '<div class="top5-card">'
+                        f'  {m_img}'
+                        '  <div class="top5-info">'
+                        f'    <div class="top5-title"><span class="top5-num">#{idx5}</span> {mt}</div>'
+                        f'    <div class="top5-date">📅 {m_rel} {m_rat}</div>'
+                        f'    <div class="row-links">{"".join(m_links)}</div>'
+                        '  </div>'
+                        '</div>'
+                    )
+                top5_html = (
+                    '<div class="top5-wrap">'
+                    '  <div class="top5-head">🏆 Top 5 Movies (Exact Release Date)</div>'
+                    f'  <div class="top5-grid">{"".join(t5_cards)}</div>'
+                    '</div>'
+                )
+
             def _render_rows(items: list[dict[str, Any]], empty_msg: str, icon: str, media_hint: str) -> str:
                 if not items:
                     return f'<div class="film-empty">{html.escape(empty_msg)}</div>'
@@ -206,7 +261,8 @@ def generate_html_report(
                     t = html.escape(t_raw)
                     yr = str(it.get("year") or "")
                     eyr = str(it.get("end_year") or "")
-                    yr_s = f"{yr}–{eyr}" if (yr and eyr and eyr != yr) else (yr or "—")
+                    rel_exact = _fmt_release_date(it.get("release_date"), yr)
+                    yr_s = f"{yr}–{eyr}" if (yr and eyr and eyr != yr) else rel_exact
                     role_raw = str(it.get("role") or "cast")
                     role_disp = html.escape(role_raw.replace("_", " ").title())
                     rcls = _role_class(role_raw)
@@ -291,7 +347,7 @@ def generate_html_report(
                 f'  <div class="fpanel" id="{cid}-oth">{_render_rows(other, "No other credits found.", "🎞", "")}</div>'
                 "</details>"
             )
-            film_html = contrib_html + tabs_html
+            film_html = contrib_html + top5_html + tabs_html
 
         badge_prefix = f"#{rank}" if is_matched else "?"
         card_cls = "card matched" if is_matched else "card unmatched"
@@ -426,6 +482,28 @@ def generate_html_report(
     .cstat.c-tv  {{ border-left: 3px solid #a78bfa; }}
     .cstat.c-oth {{ border-left: 3px solid #34d399; }}
     .cstat.c-tot {{ border-left: 3px solid #f59e0b; }}
+
+    .top5-wrap {{
+      margin-top: 12px; background: var(--panel-2); border: 1px solid #222e42;
+      border-radius: 10px; padding: 11px 14px;
+    }}
+    .top5-head {{ font-size: 12.5px; font-weight: 700; color: #facc15; margin-bottom: 9px; }}
+    .top5-grid {{
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px;
+    }}
+    .top5-card {{
+      display: flex; gap: 10px; align-items: center; background: #141c2c;
+      border: 1px solid #243044; border-radius: 9px; padding: 8px;
+    }}
+    .top5-poster, .top5-poster-ph {{
+      width: 46px; height: 68px; border-radius: 6px; object-fit: cover; flex-shrink: 0;
+      border: 1px solid #303d54; background: #0b0f17;
+    }}
+    .top5-poster-ph {{ display: flex; align-items: center; justify-content: center; font-size: 18px; }}
+    .top5-info {{ min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 4px; }}
+    .top5-title {{ font-size: 12.5px; font-weight: 600; color: #f1f5f9; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }}
+    .top5-num {{ color: #facc15; font-weight: 700; }}
+    .top5-date {{ font-size: 11.5px; color: #93c5fd; font-weight: 600; }}
 
     .film-box {{
       margin-top: 12px; background: var(--panel-2); border: 1px solid #222e42;

@@ -342,9 +342,23 @@
             return `<div class="film-sec"><h4>${title} (${items.length})</h4><ul style="padding-left:0;">${lis}</ul></div>`;
           }
 
+          const top5 = r.filmography.top_5_movies || movies.slice(0, 5);
+          const top5Html = top5.length ? `
+            <div style="margin-top:10px;padding:9px 11px;background:#0d1117;border:1px solid #262c36;border-radius:8px;">
+              <div style="font-size:12px;font-weight:700;color:#facc15;margin-bottom:7px;">🏆 Top 5 Movies (Exact Release Date)</div>
+              <div style="display:flex;flex-wrap:wrap;gap:8px;">
+                ${top5.slice(0, 5).map((m5, i5) => {
+                  const mt = esc(m5.title || "Unknown");
+                  const mRel = esc(m5.release_date || m5.year || "—");
+                  const mRat = m5.imdb_rating ? ` <span class="rat">★ ${m5.imdb_rating}</span>` : "";
+                  return `<div style="background:#161b22;border:1px solid #2b313a;border-radius:7px;padding:6px 9px;font-size:12px;"><b>#${i5+1} ${mt}</b> <span style="color:#93c5fd;">📅 ${mRel}</span>${mRat}</div>`;
+                }).join("")}
+              </div>
+            </div>` : "";
+
           const lists = renderList("Movies", movies, "🎬") + renderList("TV Shows", tvShows, "📺") + renderList("Other Works (Shorts / Video / Specials)", other, "🎞");
           const details = lists ? `<details class="film-details"><summary>View Filmography &amp; Roles (Latest Year First — ${movies.length} Movies • ${tvShows.length} TV • ${other.length} Other)</summary>${lists}</details>` : "";
-          filmHtml = contribHtml + details;
+          filmHtml = contribHtml + top5Html + details;
         }
 
         const searchStr = esc(`${r.name || ""} ${r.profession || ""} ${r.country || ""} ${r.tmdb_id || ""} ${r.imdb_id || ""}`.toLowerCase());
