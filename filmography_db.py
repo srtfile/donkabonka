@@ -284,9 +284,9 @@ class FilmographyDB:
     def get_person_filmography(
         self,
         tmdb_person_id: int,
-        max_movies: int = 35,
-        max_tv: int = 30,
-        max_other: int = 18,
+        max_movies: int | None = None,
+        max_tv: int | None = None,
+        max_other: int | None = None,
         resolve_youtube: bool = True,
     ) -> dict[str, Any] | None:
         conn = self._conn()
@@ -311,7 +311,7 @@ class FilmographyDB:
             rows = conn.execute(
                 """
                 SELECT
-                    c.category, c.characters, c.episode_count,
+                    c.title_key, c.category, c.characters, c.episode_count,
                     t.tconst, t.tmdb_id, t.media_type, t.title_type, t.primary_title,
                     t.start_year, t.end_year, t.release_date, t.imdb_rating, t.imdb_votes,
                     t.imdb_url, t.tmdb_url, t.poster_url
@@ -319,17 +319,30 @@ class FilmographyDB:
                 JOIN titles t ON t.title_key = c.title_key
                 WHERE c.tmdb_person_id = ?
                 ORDER BY COALESCE(t.start_year, 0) DESC, COALESCE(t.imdb_votes, 0) DESC
-                LIMIT 350
                 """,
                 (int(tmdb_person_id),),
             ).fetchall()
 
-            movies: list[dict[str, Any]] = []
-            all_movies_for_top: list[dict[str, Any]] = []
-            tv_shows: list[dict[str, Any]] = []
-            other: list[dict[str, Any]] = []
-
+            # Group multiple roles on the exact same title (e.g. actor + producer) into one clean entry
+            grouped: dict[str, dict[str, Any]] = {}
             for r in rows:
+                tkey = str(r["title_key"])
+                role_val = str(r["category"] or "cast").strip()
+                char_val = str(r["characters"] or "").strip()
+                eps_val = int(r["episode_count"] or 0)
+
+                existing = grouped.get(tkey)
+                if existing is not None:
+                    if role_val and role_val not in existing["_roles"]:
+                        existing["_roles"].append(role_val)
+                        existing["role"] = ", ".join(existing["_roles"])
+                    if char_val and char_val not in existing["_chars"]:
+                        existing["_chars"].append(char_val)
+                        existing["character"] = ", ".join(existing["_chars"])
+                    if eps_val > existing["episodes"]:
+                        existing["episodes"] = eps_val
+                    continue
+
                 tt = r["title_type"] or ""
                 mtype = r["media_type"] or ""
                 is_tv = mtype == "tv" or tt in ("tvSeries", "tvMiniSeries")
@@ -345,7 +358,7 @@ class FilmographyDB:
                     vix_imdb = f"https://vixsrc.to/movie/{t_imdb}" if t_imdb else ""
                     prime_tmdb = f"https://primesrc.me/embed/movie?tmdb={int(t_tid)}" if t_tid else ""
                     prime_imdb = f"https://primesrc.me/embed/movie?imdb={t_imdb}" if t_imdb else ""
-                item = {
+                grouped[tkey] = {
                     "title": r["primary_title"] or "Unknown",
                     "year": r["start_year"],
                     "end_year": r["end_year"],
@@ -354,9 +367,9 @@ class FilmographyDB:
                     "imdb_id": t_imdb,
                     "media_type": mtype,
                     "title_type": tt,
-                    "role": r["category"] or "cast",
-                    "character": r["characters"] or "",
-                    "episodes": r["episode_count"] or 0,
+                    "role": role_val,
+                    "character": char_val,
+                    "episodes": eps_val,
                     "imdb_rating": r["imdb_rating"],
                     "imdb_votes": int(r["imdb_votes"] or 0),
                     "poster_url": r["poster_url"] or "",
@@ -368,20 +381,43 @@ class FilmographyDB:
                     "primesrc_imdb_url": prime_imdb,
                     "youtube_trailer_url": "",
                     "youtube_official_url": "",
+                    "_roles": [role_val] if role_val else [],
+                    "_chars": [char_val] if char_val else [],
                 }
+
+            movies: list[dict[str, Any]] = []
+            tv_shows: list[dict[str, Any]] = []
+            other: list[dict[str, Any]] = []
+
+            for item in grouped.values():
+                item.pop("_roles", None)
+                item.pop("_chars", None)
+                tt = item["title_type"]
                 if tt in ("movie", "tvMovie"):
-                    all_movies_for_top.append(item)
-                    if len(movies) < max_movies:
+                    if max_movies is None or len(movies) < max_movies:
                         movies.append(item)
                 elif tt in ("tvSeries", "tvMiniSeries"):
-                    if len(tv_shows) < max_tv:
+                    if max_tv is None or len(tv_shows) < max_tv:
                         tv_shows.append(item)
                 else:
-                    if len(other) < max_other:
+                    if max_other is None or len(other) < max_other:
                         other.append(item)
 
             if resolve_youtube:
-                self._enrich_direct_youtube_links(movies + tv_shows + other, max_workers=16)
+                # Apply cached YouTube/release_date immediately to ALL career items,
+                # and live-fetch the newest/most-notable titles in parallel so huge 400+ filmographies stay fast.
+                priority = movies[:40] + tv_shows[:25] + other[:15]
+                self._enrich_direct_youtube_links(priority, max_workers=20)
+                with self._yt_lock:
+                    for it in movies[40:] + tv_shows[25:] + other[15:]:
+                        tid = it.get("tmdb_id")
+                        ckey = f"{it.get('media_type') or it.get('title_type')}:{tid}" if tid else f"q:{it.get('title','')}:{it.get('year','')}"
+                        cached = self._yt_cache.get(ckey)
+                        if isinstance(cached, list) and len(cached) >= 2:
+                            it["youtube_trailer_url"] = cached[0]
+                            it["youtube_official_url"] = cached[1]
+                            if len(cached) >= 3 and cached[2] and len(str(it.get("release_date") or "")) < 10:
+                                it["release_date"] = cached[2]
 
             def _latest_key(x: dict[str, Any]) -> tuple[int, str, float]:
                 yr = int(x.get("year") or 0)

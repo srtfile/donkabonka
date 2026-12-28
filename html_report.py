@@ -336,7 +336,7 @@ def generate_html_report(
                         ext_links.append(f'<a class="mini-lnk tmdb" href="{html.escape(str(it["tmdb_url"]))}" target="_blank" rel="noopener">TMDB</a>')
 
                     rows.append(
-                        '<div class="film-row">'
+                        f'<div class="film-row" data-fsearch="{html.escape((t_raw + " " + yr_s + " " + role_disp + " " + char_raw).lower())}">'
                         f'  {poster_el}'
                         '  <div class="film-body">'
                         '    <div class="film-main">'
@@ -355,11 +355,14 @@ def generate_html_report(
             open_attr = " open" if rank <= 3 else ""
             tabs_html = (
                 f'<details class="film-box"{open_attr}>'
-                f'  <summary>Filmography &amp; Roles (Latest Year First) — {len(movies)} Movies • {len(tv_shows)} TV Shows • {len(other)} Other</summary>'
-                f'  <div class="ftabs" data-card="{cid}">'
-                f'    <button type="button" class="ftab active" data-tab="{cid}-mov">🎬 Movies ({len(movies)})</button>'
-                f'    <button type="button" class="ftab" data-tab="{cid}-tv">📺 TV Shows ({len(tv_shows)})</button>'
-                f'    <button type="button" class="ftab" data-tab="{cid}-oth">🎞 Other ({len(other)})</button>'
+                f'  <summary>Complete Filmography &amp; Roles (Latest → Earliest) — {len(movies)} Movies • {len(tv_shows)} TV Shows • {len(other)} Other</summary>'
+                f'  <div class="film-toolbar">'
+                f'    <div class="ftabs" data-card="{cid}">'
+                f'      <button type="button" class="ftab active" data-tab="{cid}-mov">🎬 Movies ({len(movies)})</button>'
+                f'      <button type="button" class="ftab" data-tab="{cid}-tv">📺 TV Shows ({len(tv_shows)})</button>'
+                f'      <button type="button" class="ftab" data-tab="{cid}-oth">🎞 Other ({len(other)})</button>'
+                "    </div>"
+                f'    <input class="film-search" type="text" placeholder="Search title, year (e.g. 1995), role, character...">'
                 "  </div>"
                 f'  <div class="fpanel active" id="{cid}-mov">{_render_rows(movies, "No movie credits found.", "🎬", "movie")}</div>'
                 f'  <div class="fpanel" id="{cid}-tv">{_render_rows(tv_shows, "No TV show credits found.", "📺", "tv series")}</div>'
@@ -531,14 +534,20 @@ def generate_html_report(
     .film-box summary {{
       cursor: pointer; font-size: 13px; font-weight: 600; color: #79c0ff; user-select: none;
     }}
-    .ftabs {{ display: flex; gap: 6px; margin: 12px 0 8px; flex-wrap: wrap; }}
+    .film-toolbar {{ display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin: 12px 0 8px; }}
+    .ftabs {{ display: flex; gap: 6px; flex-wrap: wrap; }}
+    .film-search {{
+      padding: 6px 10px; border-radius: 7px; background: #0b101b; border: 1px solid #2b384f;
+      color: var(--text); font-size: 12px; min-width: 220px; outline: none;
+    }}
+    .film-search:focus {{ border-color: var(--accent); }}
     .ftab {{
       background: #1a2234; border: 1px solid #2a364d; color: #94a3b8;
       padding: 6px 13px; border-radius: 7px; font-size: 12px; font-weight: 600; cursor: pointer;
     }}
     .ftab:hover {{ color: #e2e8f0; border-color: #3b4c6b; }}
     .ftab.active {{ background: #1f6feb; border-color: #388bfd; color: #fff; }}
-    .fpanel {{ display: none; max-height: 440px; overflow-y: auto; padding-right: 4px; }}
+    .fpanel {{ display: none; max-height: 560px; overflow-y: auto; padding-right: 4px; }}
     .fpanel.active {{ display: block; }}
     .film-row {{
       display: flex; align-items: center; gap: 12px;
@@ -683,6 +692,15 @@ def generate_html_report(
         btn.classList.add('active');
         const target = document.getElementById(btn.dataset.tab);
         if (target) target.classList.add('active');
+      }});
+    }});
+    document.querySelectorAll('.film-search').forEach(inp => {{
+      inp.addEventListener('input', () => {{
+        const q = inp.value.trim().toLowerCase();
+        const wrap = inp.closest('.film-box');
+        wrap.querySelectorAll('.film-row').forEach(row => {{
+          row.style.display = (!q || (row.dataset.fsearch || '').includes(q)) ? '' : 'none';
+        }});
       }});
     }});
   </script>
