@@ -82,6 +82,7 @@ def generate_html_report(
     out_path: Path,
     title: str = "Entertainment Face Recognition & Filmography Report",
     likely_titles: list[dict[str, Any]] | None = None,
+    show_likely_open: bool = False,
 ) -> Path:
     """Writes a self-contained modern HTML webpage of matched & unmatched people and returns its Path."""
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -462,6 +463,10 @@ def generate_html_report(
             if lt.get("tmdb_url"):
                 l_links.append(f'<a class="mini-lnk tmdb" href="{html.escape(str(lt["tmdb_url"]))}" target="_blank" rel="noopener">TMDB</a>')
 
+            l_reasons = "".join(
+                f'<span class="pill" style="background:rgba(56,189,248,0.14);color:#7dd3fc;">{html.escape(str(rs))}</span>'
+                for rs in (lt.get("match_reasons") or [])
+            )
             best_cls = " lt-best" if l_idx == 1 else ""
             lt_cards.append(
                 f'<div class="lt-card{best_cls}">'
@@ -473,6 +478,7 @@ def generate_html_report(
                 f'      <span class="film-yr">📅 {l_rel}</span>'
                 f'      <span class="pill">{l_type}</span>'
                 f'      <span class="pill high">{l_cnt}</span>'
+                f'      {l_reasons}'
                 f'      {l_rat}'
                 f'      <span class="lt-prob">{l_prob:.1f}% Match</span>'
                 '    </div>'
@@ -482,13 +488,15 @@ def generate_html_report(
                 '  </div>'
                 '</div>'
             )
+        chk_attr = " checked" if show_likely_open else ""
+        disp_style = "flex" if show_likely_open else "none"
         likely_section = f"""
         <section class="lt-section">
           <label class="prob-toggle">
-            <input id="toggleProb" type="checkbox">
+            <input id="toggleProb" type="checkbox"{chk_attr}>
             <span>🎯 Show Movie / TV Show Probability Report ({len(lt_cards)} candidate{'s' if len(lt_cards) != 1 else ''})</span>
           </label>
-          <div id="likelyList" class="lt-list" style="display:none;">{"".join(lt_cards)}</div>
+          <div id="likelyList" class="lt-list" style="display:{disp_style};">{"".join(lt_cards)}</div>
         </section>
         """
 
