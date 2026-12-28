@@ -300,7 +300,7 @@ class FilmographyDB:
                 """
                 SELECT
                     c.category, c.characters, c.episode_count,
-                    t.tmdb_id, t.media_type, t.title_type, t.primary_title,
+                    t.tconst, t.tmdb_id, t.media_type, t.title_type, t.primary_title,
                     t.start_year, t.end_year, t.imdb_rating, t.imdb_votes,
                     t.imdb_url, t.tmdb_url, t.poster_url
                 FROM credits c
@@ -318,12 +318,23 @@ class FilmographyDB:
 
             for r in rows:
                 tt = r["title_type"] or ""
+                mtype = r["media_type"] or ""
+                is_tv = mtype == "tv" or tt in ("tvSeries", "tvMiniSeries")
+                t_tid = r["tmdb_id"]
+                t_imdb = str(r["tconst"] or "").strip()
+                if is_tv:
+                    stream_tmdb = f"https://primesrc.me/embed/tv?tmdb={int(t_tid)}&season=1&episode=1" if t_tid else ""
+                    stream_imdb = f"https://primesrc.me/embed/tv?imdb={t_imdb}&season=1&episode=1" if t_imdb else ""
+                else:
+                    stream_tmdb = f"https://primesrc.me/embed/movie?tmdb={int(t_tid)}" if t_tid else ""
+                    stream_imdb = f"https://primesrc.me/embed/movie?imdb={t_imdb}" if t_imdb else ""
                 item = {
                     "title": r["primary_title"] or "Unknown",
                     "year": r["start_year"],
                     "end_year": r["end_year"],
-                    "tmdb_id": r["tmdb_id"],
-                    "media_type": r["media_type"] or "",
+                    "tmdb_id": t_tid,
+                    "imdb_id": t_imdb,
+                    "media_type": mtype,
                     "title_type": tt,
                     "role": r["category"] or "cast",
                     "character": r["characters"] or "",
@@ -332,6 +343,8 @@ class FilmographyDB:
                     "poster_url": r["poster_url"] or "",
                     "imdb_url": r["imdb_url"] or "",
                     "tmdb_url": r["tmdb_url"] or "",
+                    "stream_tmdb_url": stream_tmdb,
+                    "stream_imdb_url": stream_imdb,
                     "youtube_trailer_url": "",
                     "youtube_official_url": "",
                 }

@@ -331,10 +331,12 @@
                 ? `<img class="zoomable" src="${esc(poster)}" data-full="${esc(posterBig)}" data-cap="${t} (${yr})" title="Click to view full-size poster" loading="lazy" style="width:42px;height:62px;object-fit:cover;border-radius:5px;border:1px solid #30363d;flex-shrink:0;cursor:zoom-in;">`
                 : `<div style="width:42px;height:62px;border-radius:5px;background:#161b22;border:1px solid #30363d;display:flex;align-items:center;justify-content:center;flex-shrink:0;font-size:15px;">${icon}</div>`;
               const links = [];
-              if (it.youtube_trailer_url) links.push(`<a href="${esc(it.youtube_trailer_url)}" target="_blank" style="color:#fca5a5;margin-right:8px;">▶ Official Trailer</a>`);
-              if (it.youtube_official_url) links.push(`<a href="${esc(it.youtube_official_url)}" target="_blank" style="color:#f87171;margin-right:8px;">▶ Official YouTube</a>`);
-              if (it.imdb_url) links.push(`<a href="${esc(it.imdb_url)}" target="_blank" style="color:#f5c518;margin-right:8px;">IMDb</a>`);
-              if (it.tmdb_url) links.push(`<a href="${esc(it.tmdb_url)}" target="_blank" style="color:#79c0ff;">TMDB</a>`);
+              if (it.stream_tmdb_url) links.push(`<a href="${esc(it.stream_tmdb_url)}" target="_blank" rel="noopener" style="color:#6ee7b7;font-weight:600;margin-right:8px;">▶ Watch Stream (TMDB)</a>`);
+              if (it.stream_imdb_url) links.push(`<a href="${esc(it.stream_imdb_url)}" target="_blank" rel="noopener" style="color:#5eead4;font-weight:600;margin-right:8px;">▶ Watch Stream (IMDb)</a>`);
+              if (it.youtube_trailer_url) links.push(`<a href="${esc(it.youtube_trailer_url)}" target="_blank" rel="noopener" style="color:#fca5a5;margin-right:8px;">▶ Official Trailer</a>`);
+              if (it.youtube_official_url) links.push(`<a href="${esc(it.youtube_official_url)}" target="_blank" rel="noopener" style="color:#f87171;margin-right:8px;">▶ Official YouTube</a>`);
+              if (it.imdb_url) links.push(`<a href="${esc(it.imdb_url)}" target="_blank" rel="noopener" style="color:#f5c518;margin-right:8px;">IMDb</a>`);
+              if (it.tmdb_url) links.push(`<a href="${esc(it.tmdb_url)}" target="_blank" rel="noopener" style="color:#79c0ff;">TMDB</a>`);
               return `<li style="display:flex;gap:10px;align-items:center;list-style:none;padding:6px 0;border-bottom:1px solid #21262d;">${posterEl}<div><div><b>${t}</b> (${yr}) — <span class="role-tag">${role}</span>${ch}${eps}${rat}</div><div style="margin-top:3px;font-size:11px;">${links.join("")}</div></div></li>`;
             }).join("");
             return `<div class="film-sec"><h4>${title} (${items.length})</h4><ul style="padding-left:0;">${lis}</ul></div>`;

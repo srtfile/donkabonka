@@ -229,18 +229,36 @@ def generate_html_report(
 
                     yt_tr = str(it.get("youtube_trailer_url") or "")
                     yt_off = str(it.get("youtube_official_url") or "")
+                    st_tmdb = str(it.get("stream_tmdb_url") or "")
+                    st_imdb = str(it.get("stream_imdb_url") or "")
+                    if not st_tmdb and it.get("tmdb_id"):
+                        is_tv_it = it.get("media_type") == "tv" or it.get("title_type") in ("tvSeries", "tvMiniSeries")
+                        st_tmdb = (
+                            f"https://primesrc.me/embed/tv?tmdb={int(it['tmdb_id'])}&season=1&episode=1"
+                            if is_tv_it else f"https://primesrc.me/embed/movie?tmdb={int(it['tmdb_id'])}"
+                        )
+                    if not st_imdb and it.get("imdb_id"):
+                        is_tv_it = it.get("media_type") == "tv" or it.get("title_type") in ("tvSeries", "tvMiniSeries")
+                        st_imdb = (
+                            f"https://primesrc.me/embed/tv?imdb={it['imdb_id']}&season=1&episode=1"
+                            if is_tv_it else f"https://primesrc.me/embed/movie?imdb={it['imdb_id']}"
+                        )
 
                     ext_links = []
+                    if st_tmdb:
+                        ext_links.append(f'<a class="mini-lnk stream" href="{html.escape(st_tmdb)}" target="_blank" rel="noopener">▶ Watch Stream (TMDB)</a>')
+                    if st_imdb:
+                        ext_links.append(f'<a class="mini-lnk stream-imdb" href="{html.escape(st_imdb)}" target="_blank" rel="noopener">▶ Watch Stream (IMDb)</a>')
                     if yt_tr:
-                        ext_links.append(f'<a class="mini-lnk yt-tr" href="{html.escape(yt_tr)}" target="_blank">▶ Official Trailer</a>')
+                        ext_links.append(f'<a class="mini-lnk yt-tr" href="{html.escape(yt_tr)}" target="_blank" rel="noopener">▶ Official Trailer</a>')
                     if yt_off and yt_off != yt_tr:
-                        ext_links.append(f'<a class="mini-lnk yt-off" href="{html.escape(yt_off)}" target="_blank">▶ Official YouTube</a>')
+                        ext_links.append(f'<a class="mini-lnk yt-off" href="{html.escape(yt_off)}" target="_blank" rel="noopener">▶ Official YouTube</a>')
                     elif yt_off:
-                        ext_links.append(f'<a class="mini-lnk yt-off" href="{html.escape(yt_off)}" target="_blank">▶ Official YouTube</a>')
+                        ext_links.append(f'<a class="mini-lnk yt-off" href="{html.escape(yt_off)}" target="_blank" rel="noopener">▶ Official YouTube</a>')
                     if it.get("imdb_url"):
-                        ext_links.append(f'<a class="mini-lnk imdb" href="{html.escape(str(it["imdb_url"]))}" target="_blank">IMDb</a>')
+                        ext_links.append(f'<a class="mini-lnk imdb" href="{html.escape(str(it["imdb_url"]))}" target="_blank" rel="noopener">IMDb</a>')
                     if it.get("tmdb_url"):
-                        ext_links.append(f'<a class="mini-lnk tmdb" href="{html.escape(str(it["tmdb_url"]))}" target="_blank">TMDB</a>')
+                        ext_links.append(f'<a class="mini-lnk tmdb" href="{html.escape(str(it["tmdb_url"]))}" target="_blank" rel="noopener">TMDB</a>')
 
                     rows.append(
                         '<div class="film-row">'
@@ -479,6 +497,8 @@ def generate_html_report(
       font-size: 11px; font-weight: 600; text-decoration: none; padding: 3px 9px;
       border-radius: 5px; border: 1px solid transparent;
     }}
+    .mini-lnk.stream {{ background: rgba(16,185,129,0.18); color: #6ee7b7; border-color: rgba(16,185,129,0.42); }}
+    .mini-lnk.stream-imdb {{ background: rgba(20,184,166,0.14); color: #5eead4; border-color: rgba(20,184,166,0.34); }}
     .mini-lnk.yt-tr {{ background: rgba(239,68,68,0.18); color: #fca5a5; border-color: rgba(239,68,68,0.38); }}
     .mini-lnk.yt-off {{ background: rgba(220,38,38,0.12); color: #f87171; border-color: rgba(220,38,38,0.28); }}
     .mini-lnk.imdb {{ background: rgba(245,197,24,0.14); color: #f5c518; border-color: rgba(245,197,24,0.3); }}
