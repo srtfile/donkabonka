@@ -144,6 +144,8 @@
         <input id="framesCount" type="text" class="sm" value="80" placeholder="Frames (80)" title="Fast mode checkpoints">
         <button id="runBtn" class="primary">Analyze &amp; Match</button>
         <button id="loadBtn">Load Latest Results</button>
+        <a id="fullReportLink" href="./latest/report.html" target="_blank" style="display:none;background:#1f6feb;color:#fff;padding:9px 14px;border-radius:7px;font-weight:600;font-size:13px;text-decoration:none;">Open Full Report</a>
+        <button id="bookmarkBtn" title="Copy a private bookmark URL with your token saved in the hash so you can open &amp; run from any device">Copy Device Link</button>
       </div>
 
       <div class="row">
@@ -223,31 +225,47 @@
       return res.status === 204 ? null : res.json();
     }
 
+    async function fetchRepoJson(repo, relPath) {
+      // Try raw.githubusercontent.com first (supports files >1MB and needs no token for public repos)
+      const rawUrl = `https://raw.githubusercontent.com/${repo}/main/${relPath}?t=${Date.now()}`;
+      try {
+        const res = await fetch(rawUrl, { cache: "no-store" });
+        if (res.ok) return await res.json();
+      } catch (_) {}
+      // Fallback to GitHub Contents API (supports private repos when token is set)
+      const fileObj = await ghFetch(`https://api.github.com/repos/${repo}/contents/${relPath}`);
+      if (fileObj.content) {
+        const jsonStr = new TextDecoder().decode(Uint8Array.from(atob(fileObj.content.replace(/\n/g, "")), c => c.charCodeAt(0)));
+        return JSON.parse(jsonStr);
+      }
+      if (fileObj.download_url) {
+        const r2 = await fetch(fileObj.download_url, { cache: "no-store" });
+        if (r2.ok) return await r2.json();
+      }
+      throw new Error(`Could not load ${relPath}`);
+    }
+
     async function loadLatestResults() {
       saveSettings();
       const repo = $("ghRepo").value.trim();
-      const token = $("ghToken").value.trim();
       if (!repo) return setStatus("Please enter owner/repo.", "Error");
 
       try {
         setStatus("Fetching latest results from GitHub...", "Loading...");
-        const apiUrl = `https://api.github.com/repos/${repo}/contents/docs/latest/results.json`;
-        const fileObj = await ghFetch(apiUrl);
-        const jsonStr = new TextDecoder().decode(Uint8Array.from(atob(fileObj.content.replace(/\n/g, "")), c => c.charCodeAt(0)));
-        const rows = JSON.parse(jsonStr);
+        const rows = await fetchRepoJson(repo, "docs/latest/results.json");
 
         let meta = {};
         try {
-          const mObj = await ghFetch(`https://api.github.com/repos/${repo}/contents/docs/latest/meta.json`);
-          meta = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(mObj.content.replace(/\n/g, "")), c => c.charCodeAt(0))));
+          meta = await fetchRepoJson(repo, "docs/latest/meta.json");
         } catch (_) {}
 
         let likelyTitles = [];
         try {
-          const ltObj = await ghFetch(`https://api.github.com/repos/${repo}/contents/docs/latest/likely_titles.json`);
-          likelyTitles = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(ltObj.content.replace(/\n/g, "")), c => c.charCodeAt(0))));
+          likelyTitles = await fetchRepoJson(repo, "docs/latest/likely_titles.json");
         } catch (_) {}
 
+        $("fullReportLink").style.display = "inline-block";
+        $("fullReportLink").href = `./latest/report.html?t=${Date.now()}`;
         renderResults(rows, repo, meta, likelyTitles);
         setStatus(
           `Loaded <b>${rows.length}</b> result(s)` +
@@ -521,6 +539,18 @@
 
     $("runBtn").addEventListener("click", triggerAndWait);
     $("loadBtn").addEventListener("click", loadLatestResults);
+    $("bookmarkBtn").addEventListener("click", async () => {
+      saveSettings();
+      const tok = $("ghToken").value.trim();
+      if (!tok) return setStatus("Enter your GitHub token first to copy a private bookmark link.", "Missing Token");
+      const url = `${location.origin}${location.pathname}#token=${encodeURIComponent(tok)}`;
+      try {
+        await navigator.clipboard.writeText(url);
+        setStatus("Copied private device bookmark link! Open it on any phone or browser to auto-login and run from anywhere.", "Copied");
+      } catch (_) {
+        setStatus(`Private device link (copy manually): <code>${esc(url)}</code>`, "Link Ready");
+      }
+    });
     $("filterInput").addEventListener("input", e => {
       const v = e.target.value.trim().toLowerCase();
       document.querySelectorAll(".card").forEach(c => {
